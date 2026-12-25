@@ -40,7 +40,6 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | `SSDT-EC` rewritten, off for now | The author's version targets `LPC0`; this firmware calls it `SBRG`. Not yet tried |
 | `AMDRyzenCPUPowerManagement`, `SMCAMDProcessor` off | The first stops all processor threads several times a second; macOS panicked in that call (`mp_rv_action`) |
 | Verbose and debug-logging boot arguments removed | Not needed on a daily machine. Removing them did not stop the start-up crashes |
-| Writes to firmware settings memory allowed | macOS saves crash reports there; with the author's block no crash left a report |
 | `debug=0x100` removed | It makes macOS stop at a crash screen for ever |
 | `-vi2c-force-polling` removed | The touchpad works on its interrupt line |
 | `FCHWatchdog` added | See below |
@@ -75,4 +74,7 @@ source and check it against a pinned checksum. The EFI base is
 - **`install.sh` erases the laptop's internal SSD.** With two internal SSDs, `make-stick.sh` asks which one.
 - **Apple's licence** allows macOS only on Apple-branded computers. `make-stick.sh` shows it and asks you to accept it.
 - **Serial numbers** are the author's placeholders. Set your own before signing in to an Apple Account.
+- **Leave `DisableVariableWrite` on.** With macOS allowed to write the firmware's settings memory this laptop crashed
+  on about half of its starts. The cost: a crash leaves no saved report, and macOS settings that live in that memory
+  (the startup-disk choice, for one) do not persist.
 - The NVIDIA driver needs some of macOS's protections lowered. Do not make this your only computer for sensitive work.

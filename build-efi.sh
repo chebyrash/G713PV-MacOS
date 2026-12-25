@@ -75,7 +75,7 @@ kext SMCNvidiaGPU.kext false
 # ---- start-up -------------------------------------------------------------------------------------------------------
 # The author starts in verbose mode with four debug-logging switches; a daily machine does not need them. Removing
 # them did not stop the intermittent start-up crashes (see README), so they are not their cause.
-# debug=0x100 makes macOS stop at a crash screen for ever. Crash reports are saved now (next section), so it goes.
+# debug=0x100 makes macOS stop at a crash screen for ever; without it macOS tries to restart after a crash.
 # -vi2c-force-polling makes the touchpad driver read the pad on a timer; the pad works on its interrupt line without it.
 a=" $("$PB" -c "Print :NVRAM:Add:$BOOTARGS:boot-args" "$C") "
 for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg debug=0x100 -vi2c-force-polling; do
@@ -88,11 +88,13 @@ a=${a# }; a=${a% }
 # OpenCore lists its own start-up file as an entry called "EFI". Choosing it only fails ("Already started").
 printf Disabled > "$OUT/EFI/BOOT/.contentVisibility"
 
-# ---- crash reports and recovery -------------------------------------------------------------------------------------
-# macOS keeps a crash report in the firmware's settings memory until the next start. The author blocks writes to that
-# memory, so no crash on this laptop left a report. With writes allowed, both later crashes were saved in full.
-"$PB" -c "Set :Booter:Quirks:DisableVariableWrite false" "$C"
-# After a crash macOS's own restart hung (seen once without debug=0x100), and a freeze has nothing left to restart it:
+# ---- recovery from a crash or freeze --------------------------------------------------------------------------------
+# The author blocks macOS's writes to the firmware's settings memory (Booter > Quirks > DisableVariableWrite), and that
+# must stay. With writes allowed for a few hours (to have crash reports saved there) this laptop crashed on about half
+# of its starts, at 5.9-6.3 s, the moment the NVIDIA driver writes its start counter: a firmware write stops every
+# processor for longer than macOS tolerates. The cost of the block: a crash leaves no saved report.
+[ "$("$PB" -c "Print :Booter:Quirks:DisableVariableWrite" "$C")" = true ] || die "the author's settings no longer block firmware writes"
+# After a crash macOS's own restart hung (seen without debug=0x100), and a freeze has nothing left to restart it:
 # either way the laptop stayed stuck until the power button was held. FCHWatchdog (source in kext/FCHWatchdog) arms
 # the chipset's hardware timer: 120 s without a sign of life from the kernel and the chipset resets the machine.
 # Proven on the laptop by stopping the sign of life: reset after 114 s, back at the desktop by itself.
