@@ -75,6 +75,7 @@ source and check it against a pinned checksum. The EFI base is
 - **Apple's licence** allows macOS only on Apple-branded computers. `make-stick.sh` shows it and asks you to accept it.
 - **Serial numbers** are the author's placeholders. Set your own before signing in to an Apple Account.
 - **Leave `DisableVariableWrite` on.** With macOS allowed to write the firmware's settings memory this laptop crashed
-  on about half of its starts. The cost: a crash leaves no saved report, and macOS settings that live in that memory
-  (the startup-disk choice, for one) do not persist.
+  at start-up about 5 times in 25 (suspected, not proven, to be the writes), and the NVIDIA driver's boot guard could
+  switch the driver off. The cost: a crash leaves no saved report, and macOS settings that live in that memory (the
+  startup-disk choice, for one) do not persist.
 - The NVIDIA driver needs some of macOS's protections lowered. Do not make this your only computer for sensitive work.

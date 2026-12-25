@@ -90,9 +90,11 @@ printf Disabled > "$OUT/EFI/BOOT/.contentVisibility"
 
 # ---- recovery from a crash or freeze --------------------------------------------------------------------------------
 # The author blocks macOS's writes to the firmware's settings memory (Booter > Quirks > DisableVariableWrite), and that
-# must stay. With writes allowed for a few hours (to have crash reports saved there) this laptop crashed on about half
-# of its starts, at 5.9-6.3 s, the moment the NVIDIA driver writes its start counter: a firmware write stops every
-# processor for longer than macOS tolerates. The cost of the block: a crash leaves no saved report.
+# stays. With writes allowed for a few hours (to have crash reports saved there) this laptop crashed at start-up about
+# 5 times in 25, four of them at 5.9-6.3 s, when the NVIDIA driver starts and writes its start counter there. Slow
+# firmware writes are the leading suspect, not a proven cause: no report shows a write, and start-up crashes also
+# happened with the block on. Allowed writes also let that driver's boot guard switch the driver off after two starts
+# it did not count as good. The cost of the block: a crash leaves no saved report.
 [ "$("$PB" -c "Print :Booter:Quirks:DisableVariableWrite" "$C")" = true ] || die "the author's settings no longer block firmware writes"
 # After a crash macOS's own restart hung (seen without debug=0x100), and a freeze has nothing left to restart it:
 # either way the laptop stayed stuck until the power button was held. FCHWatchdog (source in kext/FCHWatchdog) arms
