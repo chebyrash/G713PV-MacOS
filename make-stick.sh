@@ -67,7 +67,7 @@ answers() {
   printf "Turn on Remote Login (SSH) on the laptop? It stays on until you turn it off in System Settings. [y/N]: "; read -r a
   case "$a" in y|Y|yes) : > "$WORK/remote-login";; esac
   echo "An Ethernet cable needs nothing. For Wi-Fi, the network's password is stored on the stick, readable by anyone"
-  echo "who has the stick, until the laptop's first start has used and deleted it."
+  echo "who has the stick. The laptop deletes its own copy after use; the stick keeps it until you erase the stick."
   printf "Wi-Fi network for the laptop to join (Enter for none): "; read -r a
   if [ -n "$a" ]; then
     printf '%s' "$a" > "$WORK/wifi-name"

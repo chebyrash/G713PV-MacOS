@@ -10,7 +10,7 @@ K=$SDK/System/Library/Frameworks/Kernel.framework
 ID=io.github.chebyrash.FCHWatchdog
 FLAGS=(-arch x86_64 -mmacosx-version-min=11.0 -Os -Wall -Werror -mkernel -fno-builtin -fno-common -nostdinc
   -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT
-  -isystem "$K/Headers" -isystem "$K/PrivateHeaders" -isystem "$(xcrun clang -print-resource-dir)/include")
+  -isystem "$K/Headers" -isystem "$K/PrivateHeaders" -isystem "$(xcrun clang -print-resource-dir)/include" ${FCHWDT_FLAGS:-})
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # the record every kext carries: its name, version and entry points

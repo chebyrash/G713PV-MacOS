@@ -26,6 +26,10 @@ enum : UInt32 { kRun = 1 << 0, kFired = 1 << 1, kPowerOffNotReset = 1 << 2, kDis
 
 static int gStop;   // set through sysctl to prove the watchdog fires
 SYSCTL_INT(_debug, OID_AUTO, fchwdt_stop, CTLFLAG_RW | CTLFLAG_LOCKED, &gStop, 0, "1 = stop resetting the hardware watchdog");
+#ifdef FCHWDT_TEST   // test builds only (FCHWDT_FLAGS=-DFCHWDT_TEST ./build.sh dir): a kernel crash on demand, within kPetEvery
+static int gPanic;
+SYSCTL_INT(_debug, OID_AUTO, fchwdt_panic, CTLFLAG_RW | CTLFLAG_LOCKED, &gPanic, 0, "1 = crash the kernel (test build)");
+#endif
 
 class FCHWatchdog : public IOService {
   OSDeclareDefaultStructors(FCHWatchdog)
@@ -66,6 +70,9 @@ void FCHWatchdog::arm() {
 }
 
 void FCHWatchdog::tick(IOTimerEventSource *sender) {
+#ifdef FCHWDT_TEST
+  if (gPanic) panic("FCHWatchdog: crash requested through debug.fchwdt_panic");
+#endif
   if (gStop) return;
   wdt[0] = wdt[0] | kTrigger;
   sender->setTimeoutMS(kPetEvery * 1000);
@@ -110,6 +117,9 @@ bool FCHWatchdog::start(IOService *provider) {
   registerPowerDriver(this, states, 2);
 
   sysctl_register_oid(&sysctl__debug_fchwdt_stop);
+#ifdef FCHWDT_TEST
+  sysctl_register_oid(&sysctl__debug_fchwdt_panic);
+#endif
   sysctlOn = true;
   arm();
   timer->setTimeoutMS(kPetEvery * 1000);
@@ -142,6 +152,9 @@ void FCHWatchdog::systemWillShutdown(IOOptionBits specifier) {
 }
 
 void FCHWatchdog::stop(IOService *provider) {
+#ifdef FCHWDT_TEST
+  if (sysctlOn) sysctl_unregister_oid(&sysctl__debug_fchwdt_panic);
+#endif
   if (sysctlOn) sysctl_unregister_oid(&sysctl__debug_fchwdt_stop);
   sysctlOn = false;
   if (timer) {
