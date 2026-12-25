@@ -59,6 +59,21 @@ answers() {
   # only a salted hash of the password leaves this function
   printf '%s' "$pw" | perl "$HERE/lib/user-record.pl" "$SHORT" "$FULL" > "$WORK/user.plist" || die "the account could not be prepared."
   chmod 600 "$WORK/user.plist"; ok "account \"$SHORT\" prepared (the password is kept only as a salted hash)"
+
+  step "Following the first start from another computer (optional)"
+  echo "Until the NVIDIA driver is installed the laptop's screen stays black. With Remote Login on and a network, you"
+  echo "can watch it from this Mac:  ssh $SHORT@<the laptop>  tail -f /Library/G713PV/first-start.log"
+  rm -f "$WORK/remote-login" "$WORK/wifi-name" "$WORK/wifi-password"
+  printf "Turn on Remote Login (SSH) on the laptop? It stays on until you turn it off in System Settings. [y/N]: "; read -r a
+  case "$a" in y|Y|yes) : > "$WORK/remote-login";; esac
+  echo "An Ethernet cable needs nothing. For Wi-Fi, the network's password is stored on the stick, readable by anyone"
+  echo "who has the stick, until the laptop's first start has used and deleted it."
+  printf "Wi-Fi network for the laptop to join (Enter for none): "; read -r a
+  if [ -n "$a" ]; then
+    printf '%s' "$a" > "$WORK/wifi-name"
+    printf "Its password: "; stty -echo; read -r pw; stty echo; echo
+    printf '%s' "$pw" > "$WORK/wifi-password"; chmod 600 "$WORK/wifi-name" "$WORK/wifi-password"
+  fi
 }
 
 licence() {
@@ -132,6 +147,7 @@ prepare() {
   cp "$WORK/dl/nullmoth-nvidia-$DRIVER.tar.gz" "$WORK/dl/$FW" "$r/Library/G713PV/driver/"
   echo "$PKG_SHA" > "$r/Library/G713PV/driver/package.sha256"
   cp "$HERE/stick/first-start.sh" "$WORK/user.plist" "$r/Library/G713PV/"
+  for f in remote-login wifi-name wifi-password; do [ ! -f "$WORK/$f" ] || { cp "$WORK/$f" "$r/Library/G713PV/"; chmod 600 "$r/Library/G713PV/$f"; }; done
   cat > "$r/Library/LaunchDaemons/org.g713pv.first-start.plist" <<'X'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -145,7 +161,7 @@ X
   xattr -cr "$r"
   pkgbuild --quiet --root "$r" --identifier org.g713pv.first-start --version 1 --ownership recommended "$WORK/component.pkg" \
     && productbuild --quiet --package "$WORK/component.pkg" "$WORK/first-start.pkg" || die "the first-start package could not be built."
-  rm -rf "$r" "$WORK/component.pkg" "$WORK/user.plist"
+  rm -rf "$r" "$WORK/component.pkg" "$WORK/user.plist" "$WORK/remote-login" "$WORK/wifi-name" "$WORK/wifi-password"
   ok "first-start package built ($(( $(stat -f %z "$WORK/first-start.pkg") / 1000000 )) MB)"
 }
 

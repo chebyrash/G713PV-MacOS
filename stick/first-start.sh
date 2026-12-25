@@ -13,6 +13,42 @@ say() { echo "$(date '+%H:%M:%S') $*"; }
 [ -f "$D/done" ] && exit 0
 say "first start"
 
+# The disk macOS runs from, and its startup (EFI) partition. With the stick still plugged in there are two such
+# partitions; everything below uses this one.
+store=$(diskutil info / | sed -n 's/^ *APFS Physical Store: *//p' | head -1)
+whole=$(diskutil info "$store" | sed -n 's/^ *Part of Whole: *//p' | head -1)
+esp=/Volumes/G713PV-ESP
+
+# A stop leaves the screen black, so the record is also put where it can be read after starting from the stick:
+# G713PV-first-start.log at the top of the SSD's startup partition.
+keep_log() {
+  [ "$1" = 0 ] && return
+  mkdir -p "$esp"; diskutil mount -mountPoint "$esp" "${whole}s1" >/dev/null 2>&1
+  cat "$D/first-start.log" "$D/driver-setup.log" > "$esp/G713PV-first-start.log" 2>/dev/null; sync
+}
+trap 'keep_log $?' EXIT
+
+# ---- remote access, if it was asked for on the Mac ------------------------------------------------------------------
+# First, so that the rest can be followed from another computer:  ssh <account>@<laptop>, tail -f the log above.
+if [ -f "$D/remote-login" ]; then
+  launchctl load -w /System/Library/LaunchDaemons/ssh.plist && say "Remote Login on"
+  rm -f "$D/remote-login"
+fi
+if [ -f "$D/wifi-name" ]; then
+  i=0; dev=""
+  until dev=$(networksetup -listallhardwareports | awk '/Hardware Port: Wi-Fi/{getline; print $2}') && [ -n "$dev" ]; do
+    i=$((i + 1)); [ $i -le 12 ] || break; sleep 5; done      # the Wi-Fi driver takes a while at a first start
+  if [ -n "$dev" ]; then
+    networksetup -setairportpower "$dev" on
+    # the command prints nothing when it has joined, and its error otherwise; the network may not be in sight at once
+    i=0
+    while out=$(networksetup -setairportnetwork "$dev" "$(cat "$D/wifi-name")" "$(cat "$D/wifi-password" 2>/dev/null)" 2>&1)
+          [ -n "$out" ] && [ $i -lt 6 ]; do i=$((i + 1)); sleep 10; done
+    say "Wi-Fi ($dev): ${out:-joined $(cat "$D/wifi-name")}"
+  else say "no Wi-Fi device appeared; going on without a network"; fi
+  rm -f "$D/wifi-name" "$D/wifi-password"                    # the password does not stay on the disk
+fi
+
 # ---- the account ----------------------------------------------------------------------------------------------------
 # user.plist is the record macOS itself keeps for a local account, with the password as a salted hash.
 NODE=/var/db/dslocal/nodes/Default
@@ -39,9 +75,7 @@ fi
 # OpenCore partitions, and the one that matters is on the disk macOS runs from.
 if [ ! -f /Library/NullMoth/driver-version ]; then
   pkg=$(ls "$D"/driver/nullmoth-nvidia-*.tar.gz | head -1)
-  store=$(diskutil info / | sed -n 's/^ *APFS Physical Store: *//p' | head -1)
-  whole=$(diskutil info "$store" | sed -n 's/^ *Part of Whole: *//p' | head -1)
-  esp=/Volumes/G713PV-ESP; mkdir -p "$esp"
+  mkdir -p "$esp"
   diskutil mount -mountPoint "$esp" "${whole}s1" >/dev/null && [ -f "$esp/EFI/OC/config.plist" ] \
     || { say "STOP the OpenCore settings on ${whole}s1 (the disk macOS runs from) were not found"; exit 1; }
   say "installing the NVIDIA driver from ${pkg##*/}, OpenCore settings on ${whole}s1"
