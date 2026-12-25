@@ -1,0 +1,69 @@
+#!/bin/bash
+# Runs once, as root, at the first start of the newly installed macOS (Apple's installer puts it in place from
+# first-start.pkg, with a launch daemon). It creates the account prepared on the Mac and installs the NVIDIA driver,
+# then restarts. The screen is black with a cursor meanwhile: macOS 26 cannot draw its setup screens without a
+# graphics driver.
+#
+# The record of what it did is /Library/G713PV/first-start.log.
+D=/Library/G713PV
+exec >>"$D/first-start.log" 2>&1
+set -u
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+say() { echo "$(date '+%H:%M:%S') $*"; }
+[ -f "$D/done" ] && exit 0
+say "first start"
+
+# ---- the account ----------------------------------------------------------------------------------------------------
+# user.plist is the record macOS itself keeps for a local account, with the password as a salted hash.
+NODE=/var/db/dslocal/nodes/Default
+if [ -f "$D/user.plist" ]; then
+  name=$(plutil -extract name.0 raw -o - "$D/user.plist") || { say "STOP the account record cannot be read"; exit 1; }
+  install -m 600 -o root -g wheel "$D/user.plist" "$NODE/users/$name.plist" || { say "STOP the account record could not be placed"; exit 1; }
+  killall opendirectoryd; sleep 5          # it reads the records when it starts
+  i=0; until dscl . -read "/Users/$name" UniqueID >/dev/null 2>&1; do i=$((i + 1)); [ $i -le 30 ] || { say "STOP macOS does not see the account"; exit 1; }; sleep 2; done
+  dscl . -append /Groups/admin GroupMembership "$name"
+  createhomedir -c -u "$name" >/dev/null
+  touch /var/db/.AppleSetupDone            # no first-run setup screens: there is an account now
+  rm -f "$D/user.plist"
+  say "account $name created (administrator)"
+fi
+
+# ---- the NVIDIA driver ----------------------------------------------------------------------------------------------
+# NullMoth's own setup script, as its app runs it: installs the driver, places NMTrust.kext and blocks macOS's basic
+# display driver in the OpenCore settings this Mac started from. NVIDIA's package beside the driver package is the
+# firmware source, so nothing is downloaded.
+# The settings to change are named, not left to the script to find: with the stick still plugged in there are two
+# OpenCore partitions, and the one that matters is on the disk macOS runs from.
+if [ ! -f /Library/NullMoth/driver-version ]; then
+  pkg=$(ls "$D"/driver/nullmoth-nvidia-*.tar.gz | head -1)
+  store=$(diskutil info / | sed -n 's/^ *APFS Physical Store: *//p' | head -1)
+  whole=$(diskutil info "$store" | sed -n 's/^ *Part of Whole: *//p' | head -1)
+  esp=/Volumes/G713PV-ESP; mkdir -p "$esp"
+  diskutil mount -mountPoint "$esp" "${whole}s1" >/dev/null && [ -f "$esp/EFI/OC/config.plist" ] \
+    || { say "STOP the OpenCore settings on ${whole}s1 (the disk macOS runs from) were not found"; exit 1; }
+  say "installing the NVIDIA driver from ${pkg##*/}, OpenCore settings on ${whole}s1"
+  bash "$D/driver/nullmoth-setup.sh" --pkg "$pkg" --sha "$(cat "$D/driver/package.sha256")" --tool "$D/driver/NullMothSafe.efi" \
+    --config "$esp/EFI/OC/config.plist" > "$D/driver-setup.log" 2>&1
+  tail -1 "$D/driver-setup.log" | grep -q '^RESULT ok' \
+    || { say "STOP the driver setup did not finish: $(grep -E '^STOP' "$D/driver-setup.log" | tail -1)"; exit 1; }
+  # Without these two the next start has the driver and macOS's basic display driver competing for the screen.
+  c="$esp/EFI/OC/config.plist"; PB=/usr/libexec/PlistBuddy; block=""; trust=""; i=0
+  while v=$("$PB" -c "Print :Kernel:Block:$i:Identifier" "$c" 2>/dev/null); do
+    [ "$v" = com.apple.iokit.IONDRVSupport ] && block=$("$PB" -c "Print :Kernel:Block:$i:Enabled" "$c"); i=$((i + 1)); done
+  i=0; while v=$("$PB" -c "Print :Kernel:Add:$i:BundlePath" "$c" 2>/dev/null); do
+    [ "$v" = NMTrust.kext ] && trust=$("$PB" -c "Print :Kernel:Add:$i:Enabled" "$c"); i=$((i + 1)); done
+  [ "$block" = true ] && [ "$trust" = true ] && [ -d "$esp/EFI/OC/Kexts/NMTrust.kext" ] \
+    || { say "STOP the driver is installed but the OpenCore settings were not changed (display block: ${block:-missing}, NMTrust: ${trust:-missing}); not restarting"; exit 1; }
+  sync; diskutil unmount "$esp" >/dev/null
+  say "driver installed, OpenCore settings checked"
+fi
+
+# ---- tidy up and restart --------------------------------------------------------------------------------------------
+# What install.sh put on the empty disk. Apple's installer removes its own app; the rest stays at the root of the data
+# volume, which is not "/" on an installed system.
+V=/System/Volumes/Data
+rm -rf "$V/Install macOS Tahoe.app" "$V/first-start.pkg" "$V/.g713pv" "$D/driver"
+touch "$D/done"
+rm -f /Library/LaunchDaemons/org.g713pv.first-start.plist
+say "done, restarting"
+shutdown -r now

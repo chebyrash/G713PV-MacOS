@@ -1,0 +1,110 @@
+#!/bin/bash
+# Builds the OpenCore boot files for an ASUS ROG Strix G713PV into a folder.
+#
+#   bash build-efi.sh <output folder> [cores]
+#
+# cores: 16 for a Ryzen 9 7940HX or 7945HX (default), 12 for a 7845HX.
+#
+# The base is https://github.com/Tao0803nji/Asus-ROG-Strix-G713PV-Hackintosh at a fixed commit, downloaded and checked
+# file by file (that repository carries no licence, so its files are not copied here). The changes below are applied on
+# top; each says what was observed on the laptop that made it necessary. Uses only tools every Mac has.
+set -eu
+export LC_ALL=C
+
+EFI_COMMIT=fce8b1457d07c2790421bfb029fc065c7f538548
+EFI_URL=https://codeload.github.com/Tao0803nji/Asus-ROG-Strix-G713PV-Hackintosh/tar.gz/$EFI_COMMIT
+EFI_LIST_SHA=606cd1b161d26a75ed3b9061a0545545c43f4b445f517b298fc80b3c42118e36
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+OUT=${1:?usage: build-efi.sh <output folder> [cores]}
+CORES=${2:-16}
+case "$CORES" in 12) CPUNAME="AMD Ryzen 9 7845HX";; 16) CPUNAME="AMD Ryzen 9 7940HX";; *) echo "cores must be 12 or 16"; exit 2;; esac
+PB=/usr/libexec/PlistBuddy
+BOOTARGS=7C436110-AB2A-4BBB-A880-FE41995C9F82
+REVARGS=4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102
+
+die() { echo "STOPPED: $*" >&2; exit 1; }
+# index of the array entry whose <key> equals <value>:  idx Kernel:Add BundlePath Lilu.kext
+idx() {
+  local i=0 v
+  while v=$("$PB" -c "Print :$1:$i:$2" "$C" 2>/dev/null); do
+    [ "$v" = "$3" ] && { echo "$i"; return 0; }; i=$((i + 1))
+  done
+  die "no entry with $2 = $3 in $1"
+}
+kext()  { "$PB" -c "Set :Kernel:Add:$(idx Kernel:Add BundlePath "$1"):Enabled $2" "$C"; }
+table() { "$PB" -c "Set :ACPI:Add:$(idx ACPI:Add Path "$1"):Enabled $2" "$C"; }
+
+# ---- the author's files, checked ------------------------------------------------------------------------------------
+rm -rf "$OUT"; mkdir -p "$OUT"
+curl -fsSL --retry 4 --connect-timeout 20 "$EFI_URL" | tar -xz -C "$OUT" --strip-components 1 || die "could not download the boot files"
+[ "$(cd "$OUT" && find EFI -type f | sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1)" = "$EFI_LIST_SHA" ] \
+  || die "the downloaded boot files are not the reviewed version"
+find "$OUT" -mindepth 1 -maxdepth 1 ! -name EFI -exec rm -rf {} +
+C="$OUT/EFI/OC/config.plist"
+
+# ---- processor ------------------------------------------------------------------------------------------------------
+# The author's laptop has 12 cores. The four cpuid_cores_per_package patches carry the count as the byte after the opcode.
+n=0; i=0
+while cm=$("$PB" -c "Print :Kernel:Patch:$i:Comment" "$C" 2>/dev/null); do
+  case "$cm" in *cpuid_cores_per_package*)
+    hex=$(plutil -extract "Kernel.Patch.$i.Replace" raw -o - "$C" | base64 -d | xxd -p)
+    [ "${hex:2:2}" = 0c ] || die "core-count patch $i does not look as expected ($hex)"
+    new=$(printf '%s%02x%s' "${hex:0:2}" "$CORES" "${hex:4}" | xxd -r -p | base64)
+    plutil -replace "Kernel.Patch.$i.Replace" -data "$new" "$C"; n=$((n + 1));;
+  esac
+  i=$((i + 1))
+done
+[ $n = 4 ] || die "expected 4 core-count patches, found $n"
+"$PB" -c "Set :NVRAM:Add:$REVARGS:revcpuname $CPUNAME" "$C"
+
+# ---- drivers --------------------------------------------------------------------------------------------------------
+# AMDRyzenCPUPowerManagement stops every processor thread 1 to 20 times a second (mp_rendezvous_no_intrs on a timer).
+# On a 7940HX macOS panicked in exactly that call ("mp_rv_action() entry"), about a minute after starting.
+# SMCAMDProcessor needs it. Cost: no CPU temperature readout, and idle power saving is macOS's basic one.
+kext AMDRyzenCPUPowerManagement.kext false
+kext SMCAMDProcessor.kext false
+# Built for NVIDIA driver 3.1; this setup installs a newer one.
+kext SMCNvidiaGPU.kext false
+
+# ---- display --------------------------------------------------------------------------------------------------------
+# The installer has no NVIDIA driver, so it needs macOS's basic display driver. It is blocked again once the NVIDIA
+# driver is installed (first-start.sh does that), because the two then compete for the screen.
+"$PB" -c "Set :Kernel:Block:$(idx Kernel:Block Identifier com.apple.iokit.IONDRVSupport):Enabled false" "$C"
+
+# ---- start-up -------------------------------------------------------------------------------------------------------
+# The author starts in verbose mode with four debug-logging switches. All three start-up failures seen on this laptop
+# (a hang, "mp_rv_action() entry", "TLB flush timeout") happened while that text was on screen; the last one while the
+# NVIDIA driver was preparing to move the memory window the text is drawn in. debug=0x100 and keepsyms=1 stay, so a
+# crash still shows a readable screen.
+a=" $("$PB" -c "Print :NVRAM:Add:$BOOTARGS:boot-args" "$C") "
+for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg; do
+  case "$a" in *" $x "*) a=${a/ $x / };; *) die "boot argument $x is not in the author's settings";; esac
+done
+a=${a# }; a=${a% }
+"$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
+# 10 minutes in the author's settings. With the entry below hidden, the first entry is the right one.
+"$PB" -c "Set :Misc:Boot:Timeout 5" "$C"
+# OpenCore lists its own start-up file as an entry called "EFI". Choosing it only fails ("Already started").
+printf Disabled > "$OUT/EFI/BOOT/.contentVisibility"
+
+# ---- firmware tables (BIOS 334) -------------------------------------------------------------------------------------
+# The author's two tables name objects this firmware does not have (\_SB.PCI0.SBRG.MUEX, \_SB.PCI0.LPC0), so they failed:
+# macOS reported battery power with the charger in. Sources are in acpi/.
+cp "$HERE/acpi/SSDT-ADP0.aml" "$HERE/acpi/SSDT-EC.aml" "$OUT/EFI/OC/ACPI/"
+table SSDT-EC.aml false   # not yet tried on the laptop; the author's version never loaded either
+
+# ---- network --------------------------------------------------------------------------------------------------------
+# Marks the Realtek port (\_SB.PCI0.GPP5.GLAN, path confirmed on the laptop) as built in, which Apple's services expect
+# of en0. Not shown to be needed: macOS reports built-in = <00> for every firmware-named PCI device here, this one
+# included, whatever OpenCore sets. Kept because the tested installation has it.
+plutil -insert 'DeviceProperties.Add.PciRoot(0x0)/Pci(0x1,0x6)/Pci(0x0,0x0)' -dictionary "$C"
+plutil -insert 'DeviceProperties.Add.PciRoot(0x0)/Pci(0x1,0x6)/Pci(0x0,0x0).built-in' -data AQ== "$C"
+
+# ---- identity -------------------------------------------------------------------------------------------------------
+# The author ships an all-zero UUID. Serial numbers are left as his placeholders: set your own before using an Apple
+# Account (see README).
+"$PB" -c "Set :PlatformInfo:Generic:SystemUUID $(uuidgen)" "$C"
+
+plutil -lint "$C" >/dev/null || die "the settings file did not pass its check"
+echo "boot files for $CORES cores are in $OUT"
