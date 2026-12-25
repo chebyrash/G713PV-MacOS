@@ -23,6 +23,9 @@ if [ -f "$D/user.plist" ]; then
   i=0; until dscl . -read "/Users/$name" UniqueID >/dev/null 2>&1; do i=$((i + 1)); [ $i -le 30 ] || { say "STOP macOS does not see the account"; exit 1; }; sleep 2; done
   dscl . -append /Groups/admin GroupMembership "$name"
   createhomedir -c -u "$name" >/dev/null
+  # After a crash or a watchdog reset macOS holds the login for 60 s behind a "because of a problem" prompt. Without
+  # it the laptop is back at its desktop by itself (seen in loginwindow's log on the laptop).
+  sudo -u "$name" defaults write com.apple.loginwindow SkipRestartTALWarning -bool true
   touch /var/db/.AppleSetupDone            # no first-run setup screens: there is an account now
   rm -f "$D/user.plist"
   say "account $name created (administrator)"

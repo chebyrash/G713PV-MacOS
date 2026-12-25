@@ -56,6 +56,9 @@ chipset resets the machine. It follows Linux's `sp5100_tco` driver for the same 
     sudo sysctl debug.fchwdt_stop=1         # test: the laptop must restart by itself within two minutes
     ioreg -c FCHWatchdog -r -w0             # ResetByWatchdog = Yes: the watchdog ended the previous start
 
+After such a reset macOS would hold the login for 60 seconds behind a "You shut down your computer because of a
+problem" prompt; `first-start.sh` turns that prompt off (`SkipRestartTALWarning`), so the desktop comes back unattended.
+
 It does not cover a hang before the driver has started (the firmware, the boot menu, the first seconds of macOS), nor
 a macOS whose kernel still runs while its apps are stuck. It is stopped during sleep and at power-off. Sleep and
 power-off have not been tested with it yet.
