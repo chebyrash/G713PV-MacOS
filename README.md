@@ -27,6 +27,7 @@ Terminal erases the internal SSD and installs everything: macOS, the boot files,
 | `stick/install.sh` | Laptop, in the installer | Erases the SSD, copies the installer in resumable pieces, starts Apple's installer |
 | `stick/first-start.sh` | Laptop, first start | Creates the account, installs the NVIDIA driver, restarts |
 | `acpi/` | | Sources and builds of the two firmware tables rewritten for BIOS 334 |
+| `kext/FCHWatchdog/` | Laptop, in the kernel | Source and build of the hardware watchdog driver (see below) |
 
 ## Changes to the author's EFI
 
@@ -38,9 +39,26 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | `SSDT-ADP0` rewritten | The author's version takes a lock (`MUEX`) that BIOS 334 does not have, so macOS reported battery power with the charger in |
 | `SSDT-EC` rewritten, off for now | The author's version targets `LPC0`; this firmware calls it `SBRG`. Not yet tried |
 | `AMDRyzenCPUPowerManagement`, `SMCAMDProcessor` off | The first stops all processor threads several times a second; macOS panicked in that call (`mp_rv_action`) |
-| Verbose and debug-logging boot arguments removed | Start-up failures were seen with the text screen on. Not shown to be the cause |
+| Verbose and debug-logging boot arguments removed | Not needed on a daily machine. Removing them did not stop the start-up crashes |
+| Writes to firmware settings memory allowed | macOS saves crash reports there; with the author's block no crash left a report |
+| `debug=0x100` removed | It makes macOS stop at a crash screen for ever |
+| `-vi2c-force-polling` removed | The touchpad works on its interrupt line |
+| `FCHWatchdog` added | See below |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |
 | Basic display driver allowed until the NVIDIA driver is in | The installer has no NVIDIA driver |
+
+## Hardware watchdog
+
+A crash or freeze used to leave the laptop stuck until the power button was held. `FCHWatchdog` arms the timer built
+into the AMD chipset: the kernel resets it every 15 seconds, and when the kernel stops doing so for 120 seconds the
+chipset resets the machine. It follows Linux's `sp5100_tco` driver for the same hardware.
+
+    sudo sysctl debug.fchwdt_stop=1         # test: the laptop must restart by itself within two minutes
+    ioreg -c FCHWatchdog -r -w0             # ResetByWatchdog = Yes: the watchdog ended the previous start
+
+It does not cover a hang before the driver has started (the firmware, the boot menu, the first seconds of macOS), nor
+a macOS whose kernel still runs while its apps are stuck. It is stopped during sleep and at power-off. Sleep and
+power-off have not been tested with it yet.
 
 ## Not included
 

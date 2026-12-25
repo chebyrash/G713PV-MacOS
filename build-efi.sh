@@ -73,12 +73,12 @@ kext SMCNvidiaGPU.kext false
 "$PB" -c "Set :Kernel:Block:$(idx Kernel:Block Identifier com.apple.iokit.IONDRVSupport):Enabled false" "$C"
 
 # ---- start-up -------------------------------------------------------------------------------------------------------
-# The author starts in verbose mode with four debug-logging switches. All three start-up failures seen on this laptop
-# (a hang, "mp_rv_action() entry", "TLB flush timeout") happened while that text was on screen; the last one while the
-# NVIDIA driver was preparing to move the memory window the text is drawn in. debug=0x100 and keepsyms=1 stay, so a
-# crash still shows a readable screen.
+# The author starts in verbose mode with four debug-logging switches; a daily machine does not need them. Removing
+# them did not stop the intermittent start-up crashes (see README), so they are not their cause.
+# debug=0x100 makes macOS stop at a crash screen for ever. Crash reports are saved now (next section), so it goes.
+# -vi2c-force-polling makes the touchpad driver read the pad on a timer; the pad works on its interrupt line without it.
 a=" $("$PB" -c "Print :NVRAM:Add:$BOOTARGS:boot-args" "$C") "
-for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg; do
+for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg debug=0x100 -vi2c-force-polling; do
   case "$a" in *" $x "*) a=${a/ $x / };; *) die "boot argument $x is not in the author's settings";; esac
 done
 a=${a# }; a=${a% }
@@ -87,6 +87,23 @@ a=${a# }; a=${a% }
 "$PB" -c "Set :Misc:Boot:Timeout 5" "$C"
 # OpenCore lists its own start-up file as an entry called "EFI". Choosing it only fails ("Already started").
 printf Disabled > "$OUT/EFI/BOOT/.contentVisibility"
+
+# ---- crash reports and recovery -------------------------------------------------------------------------------------
+# macOS keeps a crash report in the firmware's settings memory until the next start. The author blocks writes to that
+# memory, so no crash on this laptop left a report. With writes allowed, both later crashes were saved in full.
+"$PB" -c "Set :Booter:Quirks:DisableVariableWrite false" "$C"
+# After a crash macOS's own restart hung (seen once without debug=0x100), and a freeze has nothing left to restart it:
+# either way the laptop stayed stuck until the power button was held. FCHWatchdog (source in kext/FCHWatchdog) arms
+# the chipset's hardware timer: 120 s without a sign of life from the kernel and the chipset resets the machine.
+# Proven on the laptop by stopping the sign of life: reset after 114 s, back at the desktop by itself.
+cp -R "$HERE/kext/FCHWatchdog/FCHWatchdog.kext" "$OUT/EFI/OC/Kexts/"
+i=0; while "$PB" -c "Print :Kernel:Add:$i:BundlePath" "$C" >/dev/null 2>&1; do i=$((i + 1)); done
+"$PB" -c "Add :Kernel:Add:$i dict" -c "Add :Kernel:Add:$i:Arch string x86_64" \
+  -c "Add :Kernel:Add:$i:BundlePath string FCHWatchdog.kext" \
+  -c "Add :Kernel:Add:$i:Comment string 'Hardware watchdog of the AMD chipset: resets a frozen or crashed macOS'" \
+  -c "Add :Kernel:Add:$i:Enabled bool true" -c "Add :Kernel:Add:$i:ExecutablePath string Contents/MacOS/FCHWatchdog" \
+  -c "Add :Kernel:Add:$i:MaxKernel string ''" -c "Add :Kernel:Add:$i:MinKernel string ''" \
+  -c "Add :Kernel:Add:$i:PlistPath string Contents/Info.plist" "$C"
 
 # ---- firmware tables (BIOS 334) -------------------------------------------------------------------------------------
 # The author's two tables name objects this firmware does not have (\_SB.PCI0.SBRG.MUEX, \_SB.PCI0.LPC0), so they failed:
