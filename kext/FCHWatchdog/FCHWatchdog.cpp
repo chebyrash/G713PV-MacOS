@@ -7,15 +7,24 @@
 //
 // Test it:  sudo sysctl debug.fchwdt_stop=1   stops the resets; the machine must restart within kTimeout.
 // State:    ioreg -c FCHWatchdog -r -w0       (ResetByWatchdog = the previous start was ended by the watchdog)
+//
+// It also records how far a shutdown got. The chipset keeps the countdown's start value across a reset, and a freeze
+// while shutting down leaves no log anywhere else, so that value doubles as the record (CountAtStart at the next start):
+//   120        the machine stopped (or was reset) while running, or in macOS's own part of the shutdown
+//   121        the drivers' shutdown phase had begun (the kernel was telling drivers the machine restarts)
+//   122        this driver's own turn in that phase had come
+//   130 + n    the final "restart the machine" call was reached, n seconds after the drivers' phase began
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/IOMessage.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOWorkLoop.h>
+#include <IOKit/pwr_mgt/RootDomain.h>
 #include <sys/sysctl.h>
 
 enum { kTimeout = 120, kPetEvery = 15 };   // seconds
+enum { kMarkDrivers = 121, kMarkOwnTurn = 122, kMarkFinalCall = 130 };
 enum {
   kAcpiMmio = 0xFED80000,                  // the chipset's own register block
   kPmDecodeEn = 0x300, kPmDecodeEn3 = 0x303, kWdtInAcpiBlock = 0xB00,
@@ -24,6 +33,7 @@ enum {
 enum { kDecodeWdt = 1 << 7, kSecondResolution = 3, kWdtDisableBits = 3 << 2 };                      // PM registers
 enum : UInt32 { kRun = 1 << 0, kFired = 1 << 1, kPowerOffNotReset = 1 << 2, kDisabled = 1 << 3, kTrigger = 1 << 7 };   // control
 
+extern "C" { extern int (*PE_halt_restart)(unsigned int type); }   // the platform's last step of a restart or power-off
 static int gStop;   // set through sysctl to prove the watchdog fires
 SYSCTL_INT(_debug, OID_AUTO, fchwdt_stop, CTLFLAG_RW | CTLFLAG_LOCKED, &gStop, 0, "1 = stop resetting the hardware watchdog");
 #ifdef FCHWDT_TEST   // test builds only (FCHWDT_FLAGS=-DFCHWDT_TEST ./build.sh dir): a kernel crash on demand, within kPetEvery
@@ -39,9 +49,13 @@ class FCHWatchdog : public IOService {
   IOWorkLoop *loop;
   IOTimerEventSource *timer;
   bool restarting, sysctlOn;
+  IONotifier *interest;
+  uint64_t driversPhaseAt;
 
   void enable();
-  void arm();
+  void arm(UInt32 count = kTimeout);
+  static IOReturn shutdownBegins(void *target, void *, UInt32 type, IOService *, void *, vm_size_t);
+  static int finalCall(unsigned int type);
   void disarm() { wdt[0] = wdt[0] & ~kRun; }
   void tick(IOTimerEventSource *sender);
 
@@ -69,10 +83,34 @@ void FCHWatchdog::enable() {
   pm[kPmDecodeEn] = pm[kPmDecodeEn] | kDecodeWdt;
 }
 
-void FCHWatchdog::arm() {
+static FCHWatchdog *gSelf;
+static int (*gNextFinalCall)(unsigned int);
+
+// The kernel sends this first when a restart or power-off reaches the drivers, before it walks the power tree.
+IOReturn FCHWatchdog::shutdownBegins(void *target, void *, UInt32 type, IOService *, void *, vm_size_t) {
+  FCHWatchdog *s = (FCHWatchdog *)target;
+  if (type == kIOMessageSystemWillRestart && s->timer) {
+    s->timer->cancelTimeout(); s->restarting = true; s->driversPhaseAt = mach_absolute_time();
+    s->arm(kMarkDrivers);
+  }
+  return kIOReturnSuccess;
+}
+
+// Wrapped around the platform's own final step (AppleACPIPlatform's), which resets the machine.
+int FCHWatchdog::finalCall(unsigned int type) {
+  FCHWatchdog *s = gSelf;
+  if (s && s->restarting && s->wdt) {
+    uint64_t ns = 0; absolutetime_to_nanoseconds(mach_absolute_time() - s->driversPhaseAt, &ns);
+    UInt32 n = (UInt32)(ns / 1000000000ULL);
+    s->arm(kMarkFinalCall + (n > 100 ? 100 : n));
+  }
+  return gNextFinalCall ? gNextFinalCall(type) : -1;
+}
+
+void FCHWatchdog::arm(UInt32 count) {
   UInt32 c = wdt[0] & ~(kRun | kPowerOffNotReset);   // on expiry: reset, not power off
   wdt[0] = c;
-  wdt[1] = kTimeout;
+  wdt[1] = count;
   wdt[0] = c | kRun;
   wdt[0] = c | kRun | kTrigger;                      // loading the count is a separate write, as in sp5100_tco
 }
@@ -128,6 +166,9 @@ bool FCHWatchdog::start(IOService *provider) {
   sysctl_register_oid(&sysctl__debug_fchwdt_panic);
 #endif
   sysctlOn = true;
+  gSelf = this;
+  interest = getPMRootDomain()->registerInterest(gIOPriorityPowerStateInterest, &FCHWatchdog::shutdownBegins, this, nullptr);
+  gNextFinalCall = PE_halt_restart; PE_halt_restart = &FCHWatchdog::finalCall;
   arm();
   timer->setTimeoutMS(kPetEvery * 1000);
   IOLog("FCHWatchdog: armed, %d s (control at start %08x%s)\n", kTimeout, c, (c & kFired) ? ", the previous start was ended by the watchdog" : "");
@@ -155,7 +196,7 @@ void FCHWatchdog::systemWillShutdown(IOOptionBits specifier) {
   if (timer && (specifier == kIOMessageSystemWillRestart || specifier == kIOMessageSystemWillPowerOff)) {
     timer->cancelTimeout();
     restarting = specifier == kIOMessageSystemWillRestart;
-    if (restarting) arm(); else disarm();
+    if (restarting) arm(kMarkOwnTurn); else disarm();
   }
   IOService::systemWillShutdown(specifier);
 }
@@ -166,6 +207,9 @@ void FCHWatchdog::stop(IOService *provider) {
 #endif
   if (sysctlOn) sysctl_unregister_oid(&sysctl__debug_fchwdt_stop);
   sysctlOn = false;
+  if (PE_halt_restart == &FCHWatchdog::finalCall) PE_halt_restart = gNextFinalCall;
+  if (interest) { interest->remove(); interest = nullptr; }
+  gSelf = nullptr;
   if (timer) {
     timer->cancelTimeout();
     if (loop) loop->removeEventSource(timer);
