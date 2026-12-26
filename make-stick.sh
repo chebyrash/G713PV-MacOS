@@ -208,6 +208,11 @@ write_stick() {
   [ -z "$SSD" ] || printf '%s\n' "$SSD" > "$m/answers/ssd-model"
   efi=$(find_part Content EFI) && m=$(mounted "$efi") || die "the stick's startup part could not be opened"
   sudo cp -R "$WORK/efi/EFI" "$m/" && sync || die "copying the boot files failed"
+  # macOS writes a "._name" file beside files it puts on a FAT volume (their extended attributes have nowhere else to
+  # go, and cp -X does not stop it). Removed here, and left out of the check below, which once called a good stick bad.
+  for efi in "$(find_part VolumeName G713PV)" "$(find_part Content EFI)"; do
+    m=$(mounted "$efi") && sudo find "$m" -name '._*' -not -path '*/.Spotlight-V100/*' -not -path '*/.fseventsd/*' -delete 2>/dev/null
+  done
   ok "boot files, install script and first-start package copied"
 
   # read everything back from the stick itself, not from this Mac's memory
@@ -218,9 +223,9 @@ write_stick() {
   m=$(mounted "$(find_part VolumeName "Install macOS Tahoe")") || die "the installer part of the stick could not be opened"
   cmp "$DMG" "$m/Install macOS Tahoe.app/Contents/SharedSupport/SharedSupport.dmg" || die "the installer on the stick is DAMAGED. Use another stick."
   m=$(mounted "$(find_part VolumeName G713PV)") || die "the stick's second part could not be opened"
-  cmp "$WORK/first-start.pkg" "$m/first-start.pkg" && diff -r "$WORK/efi/EFI" "$m/EFI" >/dev/null || die "the stick did not keep its files correctly. Use another stick."
+  cmp "$WORK/first-start.pkg" "$m/first-start.pkg" && diff -r -x '._*' "$WORK/efi/EFI" "$m/EFI" >/dev/null || die "the stick did not keep its files correctly. Use another stick."
   m=$(mounted "$(find_part Content EFI)") || die "the stick's startup part could not be opened"
-  sudo diff -r "$WORK/efi/EFI" "$m/EFI" >/dev/null || die "the stick did not keep the boot files correctly. Use another stick."
+  sudo diff -r -x '._*' "$WORK/efi/EFI" "$m/EFI" >/dev/null || die "the stick did not keep the boot files correctly. Use another stick."
   ok "everything on the stick is identical to this Mac's copies"
   rm -f "$WORK/first-start.pkg"          # it holds the account record
   for i in 1 2 3 4 5; do diskutil eject "$DISK" >/dev/null 2>&1; sleep 2; [ -z "$(info "$DISK" WholeDisk)" ] && { ok "stick ejected: you can unplug it"; return 0; }; done
