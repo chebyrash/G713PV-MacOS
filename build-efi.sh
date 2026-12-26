@@ -82,6 +82,12 @@ for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg debug=0x100 -vi2c
   case "$a" in *" $x "*) a=${a/ $x / };; *) die "boot argument $x is not in the author's settings";; esac
 done
 a=${a# }; a=${a% }
+# The start-up crashes: macOS gives a processor 0.5 s to answer another one (a lock, a TLB flush) and crashes when it
+# does not. While the NVIDIA driver sets the card up, the kernel log of every start has two silent stretches, 0.66 s
+# at about 5.3 s and 1.3 s at about 7.6 s, and the saved crash reports are 0.5 s into one of them, always with
+# processor threads 0 and 16 (one core) as the ones not answering. Why that core stalls there is not established.
+# With both limits at 4 s: 120 restarts, no start-up crash; without them 9 failed starts in 69 under the same test.
+a="$a slto_us=4000000 tlbto_us=4000000"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
 # 10 minutes in the author's settings. With the entry below hidden, the first entry is the right one.
 "$PB" -c "Set :Misc:Boot:Timeout 5" "$C"
