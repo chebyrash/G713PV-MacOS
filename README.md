@@ -43,6 +43,7 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | Verbose and debug-logging boot arguments removed | Not needed on a daily machine. Removing them did not stop the start-up crashes |
 | `debug=0x100` removed | It makes macOS stop at a crash screen for ever |
 | `-vi2c-force-polling` removed | The touchpad works on its interrupt line |
+| USB port map corrected (six port types) | The author's marks the webcam and Bluetooth ports as USB-C and two USB-A ports as internal; the firmware's own table says otherwise. The USB-C sockets are on a USB4 controller macOS does not show |
 | Kernel wait limits 4 s (`slto_us`, `tlbto_us`) | See Known faults: the start-up crash |
 | `FCHWatchdog` added | See below |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |

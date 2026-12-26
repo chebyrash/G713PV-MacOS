@@ -66,6 +66,14 @@ kext AMDRyzenCPUPowerManagement.kext false
 kext SMCAMDProcessor.kext false
 # Built for NVIDIA driver 3.1; this setup installs a newer one.
 kext SMCNvidiaGPU.kext false
+# USB port map: the author's marks the webcam's and Bluetooth's controller (XHC0) as USB-C sockets and two of the
+# four USB-A ports (XHC1) as internal. BIOS 334's own table (_UPC in the DSDT) says XHC0 is not connectable and all
+# of XHC1 is USB-A. The laptop's USB-C sockets are on a USB4 controller that macOS does not show; they are not mapped.
+U="$OUT/EFI/OC/Kexts/UTBMap.kext/Contents/Info.plist"
+for p in HS01 HS02 SS01 SS02; do
+  "$PB" -c "Set :IOKitPersonalities:XHC0:IOProviderMergeProperties:ports:$p:UsbConnector 255" \
+        -c "Set :IOKitPersonalities:XHC1:IOProviderMergeProperties:ports:$p:UsbConnector 3" "$U"
+done
 
 # ---- display --------------------------------------------------------------------------------------------------------
 # The installer has no NVIDIA driver, so it needs macOS's basic display driver. It is blocked again once the NVIDIA
