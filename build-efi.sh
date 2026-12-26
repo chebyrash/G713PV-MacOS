@@ -103,6 +103,10 @@ a=${a# }; a=${a% }
 # held up while the card is set up; what holds it up is not established.
 a="$a slto_us=4000000 tlbto_us=4000000"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
+# The author logs every start to the screen, a serial port and a file on the startup partition. Each file takes
+# 256 KB: after 544 starts they filled 136 MB of that 196 MB partition on the laptop. Off for a daily machine.
+# To diagnose a start: 65 writes the file only (one opencore-*.txt per start in the partition's top folder).
+"$PB" -c "Set :Misc:Debug:Target 0" "$C"
 # 10 minutes in the author's settings. With the entry below hidden, the first entry is the right one.
 "$PB" -c "Set :Misc:Boot:Timeout 5" "$C"
 # OpenCore lists its own start-up file as an entry called "EFI". Choosing it only fails ("Already started").
