@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the OpenCore boot files for an ASUS ROG Strix G713PV into a folder.
 #
-#   bash build-efi.sh <output folder> [cores]
+#   bash build-efi.sh <output folder> [cores]           DEBUG_LOG=1 in front keeps OpenCore's log file per start
 #
 # cores: 16 for a Ryzen 9 7940HX or 7945HX (default), 12 for a 7845HX.
 #
@@ -105,8 +105,9 @@ a="$a slto_us=4000000 tlbto_us=4000000"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
 # The author logs every start to the screen, a serial port and a file on the startup partition. Each file takes
 # 256 KB: after 544 starts they filled 136 MB of that 196 MB partition on the laptop. Off for a daily machine.
-# To diagnose a start: 65 writes the file only (one opencore-*.txt per start in the partition's top folder).
-"$PB" -c "Set :Misc:Debug:Target 0" "$C"
+# DEBUG_LOG=1 (also through make-stick.sh) keeps the file log, one opencore-*.txt per start in the partition's top
+# folder: for a first install or a fault hunt, where a start that fails should leave a record.
+"$PB" -c "Set :Misc:Debug:Target $([ -n "${DEBUG_LOG:-}" ] && echo 65 || echo 0)" "$C"
 # 10 minutes in the author's settings. With the entry below hidden, the first entry is the right one.
 "$PB" -c "Set :Misc:Boot:Timeout 5" "$C"
 # OpenCore lists its own start-up file as an entry called "EFI". Choosing it only fails ("Already started").
