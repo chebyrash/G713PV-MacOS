@@ -83,10 +83,16 @@ for x in -v pci_log=0x201 pci_log_mode=0x6 -FIDebug -cirrusdbg debug=0x100 -vi2c
 done
 a=${a# }; a=${a% }
 # The start-up crashes: macOS gives a processor 0.5 s to answer another one (a lock, a TLB flush) and crashes when it
-# does not. While the NVIDIA driver sets the card up, the kernel log of every start has two silent stretches, 0.66 s
-# at about 5.3 s and 1.3 s at about 7.6 s, and the saved crash reports are 0.5 s into one of them, always with
-# processor threads 0 and 16 (one core) as the ones not answering. Why that core stalls there is not established.
-# With both limits at 4 s: 120 restarts, no start-up crash; without them 9 failed starts in 69 under the same test.
+# does not. Measured: with both limits at 4 s, 120 restarts without a start-up crash; without them 9 failed starts
+# in 69 under the same test, 5 in 65 with only the NVIDIA driver added, none in 60 with that driver parked and the
+# other added drivers off.
+# What the five saved reports show: the processor that did not answer was thread 0 or 16 (one core) each time, and
+# it was never in NVIDIA code but in another driver's hardware access: an NVMe command submit (three times), an ACPI
+# port read, a VoodooI2C transfer. Their times are 5.85, 5.93, 5.98, 6.27 and 8.52 s after start.
+# What the kernel log shows in every start (67 checked): no line at all for 0.7 s from about 5.3 s and for 1.3 s
+# from about 7.6 s, both while the NVIDIA driver sets the card up. Three of the five reports are half a second into
+# the first stretch; the other two only near one. So the likely reading is that hardware access from that core is
+# held up while the card is set up; what holds it up is not established.
 a="$a slto_us=4000000 tlbto_us=4000000"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
 # 10 minutes in the author's settings. With the entry below hidden, the first entry is the right one.

@@ -3,8 +3,9 @@
 macOS 26 (Tahoe) on an ASUS ROG Strix G713PV, installed from one USB stick.
 
 > **Status: not finished.** The boot files run a G713PV (Ryzen 9 7940HX, RTX 4060, BIOS 334) from its internal SSD
-> with graphics, Wi-Fi and charger detection working. The laptop still has intermittent freezes that are being
-> investigated, and the unattended install has not yet completed a run from an empty SSD. Do not rely on it.
+> with graphics, Wi-Fi and charger detection working. The start-up crashes are gone in 120 test restarts; two rarer
+> faults remain open (see Known faults), sleep is untested, and the unattended install has not yet completed a run
+> from an empty SSD. Do not rely on it.
 
 ## What it does
 
@@ -42,6 +43,7 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | Verbose and debug-logging boot arguments removed | Not needed on a daily machine. Removing them did not stop the start-up crashes |
 | `debug=0x100` removed | It makes macOS stop at a crash screen for ever |
 | `-vi2c-force-polling` removed | The touchpad works on its interrupt line |
+| Kernel wait limits 4 s (`slto_us`, `tlbto_us`) | See Known faults: the start-up crash |
 | `FCHWatchdog` added | See below |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |
 | Basic display driver allowed until the NVIDIA driver is in | The installer has no NVIDIA driver |
@@ -61,6 +63,25 @@ problem" prompt; `first-start.sh` turns that prompt off (`SkipRestartTALWarning`
 It does not cover a hang before the driver has started (the firmware, the boot menu, the first seconds of macOS), nor
 a macOS whose kernel still runs while its apps are stuck. It is stopped during sleep and at power-off. Sleep and
 power-off have not been tested with it yet.
+
+## Known faults
+
+Counted with `60` restarts per set, the desktop left idle for 25 seconds each time; a start OpenCore logged beyond
+the ones ordered is a failed start.
+
+| Fault | Seen | State |
+|---|---|---|
+| Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s |
+| Freeze while shutting down for a restart | 1 in 60 | Open. The watchdog resets it after two minutes. A freeze leaves no log |
+| Black screen before macOS: the firmware hands OpenCore no display and OpenCore stops | 1 start in 416 | Open. The watchdog is not armed yet at that point |
+
+The start-up crash: macOS gives a processor 0.5 s to answer another one and crashes when it does not. In the five
+saved reports the processor that did not answer was thread 0 or 16 (one core), in another driver's hardware access
+each time (an NVMe command submit three times, an ACPI port read, a VoodooI2C transfer), never in NVIDIA code. The
+rate follows the NVIDIA driver all the same: 5 failed starts in 65 with only that driver added, none in 60 with it
+parked and the other added drivers off. In every start the kernel log is silent for 0.7 s from about 5.3 s and for
+1.3 s from about 7.6 s, while that driver sets the card up, and three of the five reports are half a second into
+the first stretch. What holds hardware access up there is not established; the 4 s limits let the kernel wait it out.
 
 ## Not included
 
