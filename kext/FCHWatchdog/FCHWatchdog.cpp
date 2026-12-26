@@ -40,6 +40,7 @@ class FCHWatchdog : public IOService {
   IOTimerEventSource *timer;
   bool restarting, sysctlOn;
 
+  void enable();
   void arm();
   void disarm() { wdt[0] = wdt[0] & ~kRun; }
   void tick(IOTimerEventSource *sender);
@@ -59,6 +60,13 @@ static IOMemoryMap *mapPage(IOPhysicalAddress address) {
   IOMemoryMap *m = d ? d->map(kIOMapInhibitCache) : nullptr;
   OSSafeReleaseNULL(d);
   return m;
+}
+
+// Turns the chipset's watchdog block on and sets it to count in seconds. Also after a wake: sleep may clear these
+// registers, and a timer counting in finer units would reset the machine within a moment of waking.
+void FCHWatchdog::enable() {
+  pm[kPmDecodeEn3] = (pm[kPmDecodeEn3] & ~kWdtDisableBits) | kSecondResolution;
+  pm[kPmDecodeEn] = pm[kPmDecodeEn] | kDecodeWdt;
 }
 
 void FCHWatchdog::arm() {
@@ -87,8 +95,7 @@ bool FCHWatchdog::start(IOService *provider) {
   acpiMap = mapPage(kAcpiMmio);
   if (!acpiMap) return false;
   pm = (volatile UInt8 *)acpiMap->getVirtualAddress();
-  pm[kPmDecodeEn3] = (pm[kPmDecodeEn3] & ~kWdtDisableBits) | kSecondResolution;
-  pm[kPmDecodeEn] = pm[kPmDecodeEn] | kDecodeWdt;
+  enable();
 
   if (pm[kPmDecodeEn] & kDecodeWdt) mainMap = mapPage(kWdtMain);
   if (mainMap) wdt = (volatile UInt32 *)mainMap->getVirtualAddress();
@@ -131,6 +138,8 @@ bool FCHWatchdog::start(IOService *provider) {
 // asleep: nothing can reset the countdown, so it is stopped; awake: started again
 IOReturn FCHWatchdog::setPowerState(unsigned long state, IOService *) {
   if (state) {
+    setProperty("DecodeAtWake", ((UInt32)pm[kPmDecodeEn3] << 8) | pm[kPmDecodeEn], 32);   // what sleep left in the two registers
+    enable();
     arm();
     timer->setTimeoutMS(kPetEvery * 1000);
   } else {

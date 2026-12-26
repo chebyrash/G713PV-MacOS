@@ -4,7 +4,7 @@ macOS 26 (Tahoe) on an ASUS ROG Strix G713PV, installed from one USB stick.
 
 > **Status: not finished.** The boot files run a G713PV (Ryzen 9 7940HX, RTX 4060, BIOS 334) from its internal SSD
 > with graphics, Wi-Fi and charger detection working. The start-up crashes are gone in 120 test restarts; two rarer
-> faults remain open (see Known faults), sleep is untested, and the unattended install has not yet completed a run
+> faults remain open and sleep does not work (see Known faults), and the unattended install has not yet completed a run
 > from an empty SSD. Do not rely on it.
 
 ## What it does
@@ -62,8 +62,9 @@ After such a reset macOS would hold the login for 60 seconds behind a "You shut 
 problem" prompt; `first-start.sh` turns that prompt off (`SkipRestartTALWarning`), so the desktop comes back unattended.
 
 It does not cover a hang before the driver has started (the firmware, the boot menu, the first seconds of macOS), nor
-a macOS whose kernel still runs while its apps are stuck. It is stopped during sleep and at power-off. Sleep and
-power-off have not been tested with it yet.
+a macOS whose kernel still runs while its apps are stuck. It is stopped during sleep and at power-off. In the one
+S3 sleep tried, sleep had switched the chipset's watchdog block off; the driver now switches it on again at every
+wake. That the watchdog then fires after a wake, and power-off, have not been tested.
 
 ## Known faults
 
@@ -75,6 +76,14 @@ the ones ordered is a failed start.
 | Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s |
 | Freeze while shutting down for a restart | 1 in 60 | Open. The watchdog resets it after two minutes. A freeze leaves no log |
 | Black screen before macOS: the firmware hands OpenCore no display and OpenCore stops | 1 start in 416 | Open. The watchdog is not armed yet at that point |
+| No sleep: Sleep and closing the lid only turn the screen off | Always | Open. See below |
+
+Sleep: BIOS 334 offers no S3 (a Modern Standby laptop; the DSDT carries the S3 state renamed `XS3X`), and macOS
+refuses to sleep without it, so the laptop stays fully awake with a dark screen. With the object renamed back by an
+OpenCore ACPI patch (`0858533358120704` to `085F53335F120704` in the DSDT) macOS does enter S3 and wakes to a key in
+the same session, with Wi-Fi, Bluetooth, webcam and keyboard back, but the internal panel stays black: the NVIDIA
+driver resumes the card and then every mode set on the panel is refused (`display wake: head 0 ... FAILED`). Tried
+once, 26 Dec 2026, driver 3.4.1; the patch is not in `build-efi.sh`. Going to sleep also took about 100 seconds.
 
 The start-up crash: macOS gives a processor 0.5 s to answer another one and crashes when it does not. In the five
 saved reports the processor that did not answer was thread 0 or 16 (one core), in another driver's hardware access
