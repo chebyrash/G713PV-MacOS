@@ -3,9 +3,9 @@
 macOS 26 (Tahoe) on an ASUS ROG Strix G713PV, installed from one USB stick.
 
 > **Status: not finished.** The boot files run a G713PV (Ryzen 9 7940HX, RTX 4060, BIOS 334) from its internal SSD
-> with graphics, Wi-Fi and charger detection working. The start-up crashes are gone in 120 test restarts; two rarer
-> faults remain open and sleep does not work (see Known faults), and the unattended install has not yet completed a run
-> from an empty SSD. Do not rely on it.
+> with graphics, Wi-Fi and charger detection working. The start-up crashes are gone in 120 test restarts; three rare
+> faults remain open (about 1 restart in 150 crashes while shutting down) and sleep does not work (see Known faults),
+> and the unattended install has not yet completed a run from an empty SSD. Do not rely on it.
 
 ## What it does
 
@@ -31,9 +31,10 @@ the package's files on the SSD by hand.
 | `build-efi.sh` | Mac | Builds the OpenCore boot files: the author's EFI at a fixed commit plus the changes below |
 | `lib/user-record.pl` | Mac | Turns the account name and password into macOS's own account record; the password is kept only as a salted hash |
 | `stick/install.sh` | Laptop, in the installer | Erases the SSD, copies the installer in resumable pieces, starts Apple's installer |
-| `stick/first-start.sh` | Laptop, first start | Creates the account, installs the NVIDIA driver, restarts |
+| `stick/first-start.sh` | Laptop, first start | Creates the account, turns automatic macOS updates off, installs the NVIDIA driver, restarts |
 | `acpi/` | | Sources and builds of the two firmware tables rewritten for BIOS 334 |
 | `kext/FCHWatchdog/` | Laptop, in the kernel | Source and build of the hardware watchdog driver (see below) |
+| `kext/MtkWirelessWifi/` | Laptop, in the kernel | The Wi-Fi driver with one patch, its build script and the built executable |
 
 ## Changes to the author's EFI
 
