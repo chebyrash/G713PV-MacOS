@@ -2,8 +2,8 @@
 # Makes a USB stick that installs macOS 26 (Tahoe) on an ASUS ROG Strix G713PV in one go.
 # Run it on a Mac, in Terminal, WITHOUT sudo (it asks for your password when it needs it):
 #
-#   bash make-stick.sh            newest macOS 26 that Apple offers
-#   bash make-stick.sh 26.7.5     that version instead
+#   bash make-stick.sh            macOS 26.7.5, the version all of this was tested with
+#   bash make-stick.sh 26.7.6     that version instead (untested: the kernel patches and the NVIDIA driver may not fit)
 #
 # It asks for the account to create on the laptop, shows Apple's licence, downloads what is needed (macOS from Apple,
 # the boot files and the NVIDIA driver from their authors, each checked against a known checksum) and writes the stick.
@@ -13,6 +13,7 @@ set -u
 export LC_ALL=C
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+TESTED=26.7.5
 DRIVER=3.4.1
 NM=https://github.com/nullmoth/nvidia-macos-driver/releases/download/v$DRIVER
 APP_SHA=ab58ea9331c6aad342dfcce639b33cab374677f7767b297e5f4cf50713c76dbe
@@ -106,10 +107,8 @@ get_macos() {
   local free list v have a
   list=$(softwareupdate --list-full-installers 2>/dev/null | sed -n 's/.*Version: \(26\.[0-9.]*\),.*/\1/p')
   [ -n "$list" ] || die "Apple offers no macOS 26 installer to this Mac."
-  if [ -n "$WANT" ]; then
-    echo "$list" | grep -qxF "$WANT" || die "Apple does not offer macOS $WANT to this Mac. It offers: $(echo $list)"
-    v=$WANT
-  else v=$(echo "$list" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1); fi
+  echo "$list" | grep -qxF "$WANT" || die "Apple does not offer macOS $WANT to this Mac. It offers: $(echo $list)"
+  v=$WANT
   ok "version to use: macOS $v"
   if have_installer; then
     have=$(installer_version)
@@ -235,8 +234,8 @@ write_stick() {
 main() {
   [ "$(uname)" = Darwin ] || die "this runs on a Mac."
   [ "$(id -u)" != 0 ] || die "run it without sudo:  bash make-stick.sh"
-  WANT=${1:-}
-  case "$WANT" in ''|26.[0-9]*) ;; *) die "'$WANT' is not a macOS 26 version. Use for example 26.7.5, or nothing for the newest.";; esac
+  WANT=${1:-$TESTED}
+  case "$WANT" in 26.[0-9]*) ;; *) die "'$WANT' is not a macOS 26 version. Use for example 26.7.6, or nothing for $TESTED.";; esac
   caffeinate -i -w $$ &
   answers
   get_macos

@@ -144,8 +144,8 @@ i=0; while "$PB" -c "Print :Kernel:Add:$i:BundlePath" "$C" >/dev/null 2>&1; do i
 
 # The author also switches off the firmware's own five-minute watchdog for the time OpenCore runs. It is left on here:
 # the test restarts on the laptop (over 400 counted) ran with it on, and it is the only thing that could restart a start that
-# stops in OpenCore (the black screen before macOS, README). That it does so in that case has not been seen. The
-# cost: the laptop restarts if it is left sitting in OpenCore's menu for five minutes.
+# stops in OpenCore (the black screen before macOS, README). Whether this firmware's watchdog fires at all has not
+# been tested. If it does, the laptop also restarts when left sitting in OpenCore's menu for five minutes.
 "$PB" -c "Set :Misc:Debug:DisableWatchDog false" "$C"
 
 # ---- firmware tables (BIOS 334) -------------------------------------------------------------------------------------

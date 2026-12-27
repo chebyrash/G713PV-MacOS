@@ -13,7 +13,7 @@ macOS 26 (Tahoe) on an ASUS ROG Strix G713PV, installed from one USB stick.
 boot files and NVIDIA driver from their authors, and writes the stick. On the laptop, one command in the installer's
 Terminal erases the internal SSD and installs everything: macOS, the boot files, the account and the NVIDIA driver.
 
-    bash make-stick.sh                      # on the Mac
+    bash make-stick.sh                      # on the Mac; macOS 26.7.5, the tested version, unless you name another
     sh /Volumes/G713PV/install.sh           # on the laptop: started from the stick, Utilities > Terminal
 
 `sh /Volumes/G713PV/install.sh --check` shows which disk it would erase and changes nothing.
@@ -54,7 +54,7 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | Shutdown diagnostic off (`launchd_shutdown_report_timeout=600`) | See Known faults: the crash while shutting down |
 | Wi-Fi driver replaced by a patched build of the same version | The author's hears no broadcast or multicast here, so nothing on the network can find the laptop. See `kext/MtkWirelessWifi` |
 | `FCHWatchdog` added | See below |
-| Firmware watchdog left on while OpenCore runs (`DisableWatchDog` false) | The only thing that could restart a start that stops in OpenCore. All test restarts ran with it. Left in OpenCore's menu for five minutes, the laptop restarts |
+| Firmware watchdog left on while OpenCore runs (`DisableWatchDog` false) | The only thing that could restart a start that stops in OpenCore. Over 400 test restarts ran with it. Whether this firmware's watchdog fires has not been tested; if it does, the laptop also restarts when left in OpenCore's menu for five minutes |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |
 | Basic display driver allowed until the NVIDIA driver is in | The installer has no NVIDIA driver |
 
