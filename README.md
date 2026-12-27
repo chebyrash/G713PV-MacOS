@@ -90,6 +90,7 @@ the ones ordered is a failed start.
 | Crash while shutting down (it looks like a freeze) | 3 in 132 restarts with an external monitor, about 1 in 360 without | 1 in 150 with the shutdown diagnostic off. The kernel fault underneath is open. The watchdog resets it after two minutes |
 | Black screen before macOS: the firmware hands OpenCore no display and OpenCore stops | 1 start in 416 | Open. The watchdog is not armed yet at that point |
 | No sleep: Sleep only turns the screen off | Always | Open. See below |
+| The laptop loses the USB stick during long reads in the installer | Every few GB on 26 Dec, in more than one port; the same stick read back whole on a Mac | Open, cause not found. `install.sh` reads in pieces, waits for the stick and carries on; after a drop it needs one restart and the same command again |
 
 Sleep: BIOS 334 offers no S3 (a Modern Standby laptop; the DSDT carries the S3 state renamed `XS3X`), and macOS
 refuses to sleep without it, so the laptop stays fully awake with a dark screen. What closing the lid does is

@@ -262,15 +262,16 @@ main() {
   copy_small
   copy_big "$DMG" "$want_dmg"
   copy_big "$SEED" "$want_seed"
-  [ -f "$TARGET/.g713pv/seed.ok" ] || { seed "$TARGET"; touch "$TARGET/.g713pv/seed.ok"; }
   say "OK: the installer and the first-start files on the SSD are identical to the ones on your Mac."
 
   if [ $DROPS -gt 0 ]; then
     # The installer's own system runs from the stick. Once the stick has dropped, Apple's installer started in this
-    # session shows a black screen and never finishes (seen on this laptop).
+    # session shows a black screen and never finishes (seen on this laptop), and a program not yet used (tar, below)
+    # may not load at all.
     stop "the stick dropped $DROPS time(s) during the copy. Everything is copied, but this session can no longer be trusted: restart the laptop, start the installer from the stick again and run this command again. It goes straight to the install."
   fi
 
+  [ -f "$TARGET/.g713pv/seed.ok" ] || { seed "$TARGET"; touch "$TARGET/.g713pv/seed.ok"; }
   echo; say "Starting Apple's installer. The laptop restarts by itself several times; leave the stick in."
   say "It ends at the login window, about 40 minutes from now."
   "$TARGET/$APP/Contents/Resources/startosinstall" --volume "$TARGET" --agreetolicense || stop "Apple's installer did not start."
