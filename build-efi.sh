@@ -102,6 +102,14 @@ a=${a# }; a=${a% }
 # the first stretch; the other two only near one. So the likely reading is that hardware access from that core is
 # held up while the card is set up; what holds it up is not established.
 a="$a slto_us=4000000 tlbto_us=4000000"
+# The crash while shutting down (what looked like a freeze: with firmware writes blocked a crash saves nothing and
+# hangs until the watchdog). Two services do not quit when asked, launchd waits about 5 s for them, and after 2 s it
+# starts a diagnostic (spindump, which runs `heap` on them). `heap` asks the kernel about each memory page, and the
+# kernel walks into a mapping record left behind by a process that exited a moment before: 3 crashes in 132 restarts.
+# With this setting the diagnostic never starts. Measured: 149 of 150 restarts clean. The one crash was the same
+# kind of leftover record met by another kernel check as a process exited, so this removes the common trigger, not
+# the kernel fault underneath, which is not found (README, Known faults).
+a="$a launchd_shutdown_report_timeout=600"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
 # The author logs every start to the screen, a serial port and a file on the startup partition. Each file takes
 # 256 KB: after 544 starts they filled 136 MB of that 196 MB partition on the laptop. Off for a daily machine.
@@ -141,6 +149,12 @@ cp "$HERE/acpi/SSDT-ADP0.aml" "$HERE/acpi/SSDT-EC.aml" "$OUT/EFI/OC/ACPI/"
 table SSDT-EC.aml false   # not yet tried on the laptop; the author's version never loaded either
 
 # ---- network --------------------------------------------------------------------------------------------------------
+# The author's Wi-Fi driver (MtkWireless 1.1.3) hears no broadcast or multicast on this laptop: the MT7922 hands every
+# such frame up still encrypted and the driver drops it. The internet works, but nothing on the network can find the
+# laptop (no answer to ARP, no Bonjour, no IPv6 router announcement). The copy in kext/MtkWirelessWifi is the same
+# version with one change: it decrypts those frames itself, as the driver already does for another key. Measured
+# on the laptop with this very file: 336 of 336 such frames delivered, none failed; a Mac finds it again without help.
+cp "$HERE/kext/MtkWirelessWifi/MtkWirelessWifi" "$OUT/EFI/OC/Kexts/MtkWirelessWifi.kext/Contents/MacOS/MtkWirelessWifi"
 # Marks the Realtek port (\_SB.PCI0.GPP5.GLAN, path confirmed on the laptop) as built in, which Apple's services expect
 # of en0. Not shown to be needed: macOS reports built-in = <00> for every firmware-named PCI device here, this one
 # included, whatever OpenCore sets. Kept because the tested installation has it.

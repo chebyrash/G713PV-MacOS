@@ -50,6 +50,8 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | `-vi2c-force-polling` removed | The touchpad works on its interrupt line |
 | USB port map corrected (six port types) | The author's marks the webcam and Bluetooth ports as USB-C and two USB-A ports as internal; the firmware's own table says otherwise. The USB-C sockets are on a USB4 controller macOS does not show |
 | Kernel wait limits 4 s (`slto_us`, `tlbto_us`) | See Known faults: the start-up crash |
+| Shutdown diagnostic off (`launchd_shutdown_report_timeout=600`) | See Known faults: the crash while shutting down |
+| Wi-Fi driver replaced by a patched build of the same version | The author's hears no broadcast or multicast here, so nothing on the network can find the laptop. See `kext/MtkWirelessWifi` |
 | `FCHWatchdog` added | See below |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |
 | Basic display driver allowed until the NVIDIA driver is in | The installer has no NVIDIA driver |
@@ -78,8 +80,8 @@ the ones ordered is a failed start.
 
 | Fault | Seen | State |
 |---|---|---|
-| Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s |
-| Freeze while shutting down for a restart | 1 in 60 | Open. The watchdog resets it after two minutes. A freeze leaves no log |
+| Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s. Two later starts reset in their first seconds with no report; not explained |
+| Crash while shutting down (it looks like a freeze) | 3 in 132 restarts with an external monitor, about 1 in 360 without | 1 in 150 with the shutdown diagnostic off. The kernel fault underneath is open. The watchdog resets it after two minutes |
 | Black screen before macOS: the firmware hands OpenCore no display and OpenCore stops | 1 start in 416 | Open. The watchdog is not armed yet at that point |
 | No sleep: Sleep only turns the screen off | Always | Open. See below |
 
@@ -92,6 +94,20 @@ driver resumes the card and then every mode set on the panel is refused (`displa
 once, 26 Dec 2026, driver 3.4.1; the patch is not in `build-efi.sh`. Going to sleep also took about 100 seconds.
 Display sleep works: the panel went dark for four minutes and came back to a key press (once).
 
+The crash while shutting down: about 400 processes exit within a tenth of a second of the shutdown command, and now
+and then one of them leaves behind a record that says it still maps a memory page. Whatever next walks that page's
+records crashes the kernel (`_phys_attribute_test`, page fault at address 0). The usual walker is macOS's own
+shutdown diagnostic: two services do not quit when asked, launchd waits about 5 s, and after 2 s it starts `spindump`,
+which runs `heap` on them. `launchd_shutdown_report_timeout=600` keeps that diagnostic from starting. With it 149 of
+150 restarts were clean; the one crash was another kernel check meeting the same kind of record as a process exited
+(`pmap_recycle_page: page ... is referenced`). In the one case traced, the record was `assistantd`'s, for the page
+holding `libsystem_malloc`'s and `libdispatch`'s data, and the kernel had been asked to remove that process's mappings
+over that address before it destroyed the address space. Why the record survived is not found. It has only been seen
+while shutting down, as the background services stop (a restart from the menu quits the apps before that point;
+that order was not tested); a read-only check of both volumes after these crashes and dozens of
+forced resets found nothing wrong. With firmware writes blocked the crash saves no report and the laptop hangs until
+the watchdog restarts it; expect the same when it was being switched off (not tested), so it would come back on.
+
 The start-up crash: macOS gives a processor 0.5 s to answer another one and crashes when it does not. In the five
 saved reports the processor that did not answer was thread 0 or 16 (one core), in another driver's hardware access
 each time (an NVMe command submit three times, an ACPI port read, a VoodooI2C transfer), never in NVIDIA code. The
@@ -102,8 +118,10 @@ the first stretch. What holds hardware access up there is not established; the 4
 
 ## Not included
 
-Nothing from Apple, NullMoth, the EFI's author or the kext authors is stored here: the scripts download each from its
-source and check it against a pinned checksum. The EFI base is
+Nothing from Apple, NullMoth or the EFI's author is stored here: the scripts download each from its source and check
+it against a pinned checksum. One driver is: `kext/MtkWirelessWifi/MtkWirelessWifi` is a build of
+[Dino-VN/MtkWireless](https://github.com/Dino-VN/MtkWireless) 1.1.3 (GPL-2.0) with `group-rx.patch` applied;
+`build.sh` beside it rebuilds it from that source. The EFI base is
 [Tao0803nji/Asus-ROG-Strix-G713PV-Hackintosh](https://github.com/Tao0803nji/Asus-ROG-Strix-G713PV-Hackintosh)
 (no licence, so not redistributed); the NVIDIA driver is [NullMoth's](https://github.com/nullmoth/nvidia-macos-driver).
 

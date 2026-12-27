@@ -1,0 +1,146 @@
+diff --git a/kext/Wifi/vendor/SimpleMtkWlan/hal_mwx/MtkMwx.cpp b/kext/Wifi/vendor/SimpleMtkWlan/hal_mwx/MtkMwx.cpp
+index 51cf020..bca1417 100644
+--- a/kext/Wifi/vendor/SimpleMtkWlan/hal_mwx/MtkMwx.cpp
++++ b/kext/Wifi/vendor/SimpleMtkWlan/hal_mwx/MtkMwx.cpp
+@@ -2253,6 +2253,29 @@ mwx_set_key(struct ieee80211com *ic, struct ieee80211_node *ni,
+         }
+         k->k_flags |= IEEE80211_KEY_SWCRYPTO;
+ 	}
++	/*
++	 * G713PV: the chip can hand group-addressed frames up still
++	 * encrypted (seen on an MT7922: every one of them, RXD1 0x80003bff,
++	 * with the GTK installed without error; giving the broadcast entry
++	 * a station record at association, as Linux's mt7921 does, changed
++	 * nothing). net80211 dropped those, so the machine heard no ARP
++	 * request, mDNS query or router advertisement. Keep the GTK's
++	 * software CCMP context as well, as Linux's mac80211 does, so
++	 * ieee80211_decrypt() can take them. The firmware copy follows.
++	 */
++	if (k->k_cipher == IEEE80211_CIPHER_CCMP &&
++	    (k->k_flags & IEEE80211_KEY_GROUP)) {
++		int err;
++
++		if (k->k_flags & IEEE80211_KEY_SWCRYPTO)
++			ieee80211_ccmp_delete_key(ic, k);
++		err = ieee80211_ccmp_set_key(ic, k);
++		if (err != 0) {
++			mwx_join_key_result(ic, k, err);
++			return err;
++		}
++		k->k_flags |= IEEE80211_KEY_SWCRYPTO;
++	}
+ 
+ 	a = &sc->sc_setkey_arg[sc->sc_setkey_cur];
+ 	a->ni = ni;
+@@ -2278,6 +2301,13 @@ mwx_delete_key(struct ieee80211com *ic, struct ieee80211_node *ni,
+ 		ieee80211_bip_delete_key(ic, k);
+ 		k->k_flags &= ~IEEE80211_KEY_SWCRYPTO;
+ 	}
++	/* G713PV: free the GTK's software CCMP context. */
++	if (k->k_cipher == IEEE80211_CIPHER_CCMP &&
++	    (k->k_flags & IEEE80211_KEY_GROUP) &&
++	    (k->k_flags & IEEE80211_KEY_SWCRYPTO)) {
++		ieee80211_ccmp_delete_key(ic, k);
++		k->k_flags &= ~IEEE80211_KEY_SWCRYPTO;
++	}
+ }
+ 
+ void
+@@ -8026,6 +8056,17 @@ mt7921_mac_fill_rx(struct mwx_softc *sc, struct mbuf *m,
+ #endif
+ 	rxi->rxi_chan = mwx_rxd_chan_idx(info.channel);
+ 
++	/* G713PV: what the chip reported for a group-addressed data frame it left encrypted. */
++	if (ic->ic_join_diag.Active && !info.hw_decrypted &&
++	    mbuf_len(m) >= sizeof(struct ieee80211_frame)) {
++		struct ieee80211_frame *gwh = mtod(m, struct ieee80211_frame *);
++
++		if ((gwh->i_fc[0] & IEEE80211_FC0_TYPE_MASK) == IEEE80211_FC0_TYPE_DATA &&
++		    (gwh->i_fc[1] & IEEE80211_FC1_PROTECTED) &&
++		    IEEE80211_IS_MULTICAST(gwh->i_addr1))
++			ic->ic_join_diag.RxBssMcastLastRxd1 = info.rxd[1];
++	}
++
+ 	if (rxi->rxi_flags & IEEE80211_RXI_HWDEC) {
+ 		/*
+ 		 * MT7921/MT7922 firmware decrypts and removes CCMP IV/MIC.
+diff --git a/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_input.c b/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_input.c
+index f2225fe..32fccd2 100644
+--- a/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_input.c
++++ b/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_input.c
+@@ -701,6 +701,9 @@ ieee80211_inputm(struct _ifnet *ifp, mbuf_t m, struct ieee80211_node *ni,
+                 ((ic->ic_flags & IEEE80211_F_RSNON) &&
+                  (ni->ni_flags & IEEE80211_NODE_RXPROT))) {
+                 /* protection is on for Rx */
++                /* G713PV: how group-addressed frames get decrypted (ioreg MTKWiFiJoin). */
++                const bool grp = ic->ic_join_diag.Active &&
++                    IEEE80211_IS_MULTICAST(wh->i_addr1);
+                 if (!(rxi->rxi_flags & IEEE80211_RXI_HWDEC)) {
+                     if (!(wh->i_fc[1] & IEEE80211_FC1_PROTECTED)) {
+                         /* drop unencrypted */
+@@ -710,10 +713,13 @@ ieee80211_inputm(struct _ifnet *ifp, mbuf_t m, struct ieee80211_node *ni,
+                     /* do software decryption */
+                     m = ieee80211_decrypt(ic, m, ni);
+                     if (m == NULL) {
++                        if (grp) ++ic->ic_join_diag.RxBssMcastSwFail;
+                         ic->ic_stats.is_rx_wepfail++;
+                         goto err;
+                     }
++                    if (grp) ++ic->ic_join_diag.RxBssMcastSwDec;
+                 } else {
++                    if (grp) ++ic->ic_join_diag.RxBssMcastHwDec;
+                     m = ieee80211_input_hwdecrypt(ic, ni, m, rxi);
+                     if (m == NULL)
+                         goto err;
+diff --git a/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_pae_input.c b/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_pae_input.c
+index 6350adc..7208fa1 100644
+--- a/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_pae_input.c
++++ b/kext/Wifi/vendor/mtk80211/openbsd/net80211/ieee80211_pae_input.c
+@@ -649,6 +649,10 @@ ieee80211_recv_4way_msg3(struct ieee80211com *ic,
+         kid = gtk[6] & 3;
+         k = &ic->ic_nw_keys[kid];
+         if (ieee80211_must_update_group_key(k, &gtk[8], keylen)) {
++            /* G713PV: free the old GTK's software CCMP context. */
++            if (k->k_cipher == IEEE80211_CIPHER_CCMP &&
++                (k->k_flags & IEEE80211_KEY_SWCRYPTO))
++                ieee80211_ccmp_delete_key(ic, k);
+             memset(k, 0, sizeof(*k));
+             k->k_id = kid;    /* 0-3 */
+             k->k_cipher = ni->ni_rsngroupcipher;
+@@ -957,6 +961,10 @@ ieee80211_recv_rsn_group_msg1(struct ieee80211com *ic,
+     kid = gtk[6] & 3;
+     k = &ic->ic_nw_keys[kid];
+     if (ieee80211_must_update_group_key(k, &gtk[8], keylen)) {
++        /* G713PV: free the old GTK's software CCMP context. */
++        if (k->k_cipher == IEEE80211_CIPHER_CCMP &&
++            (k->k_flags & IEEE80211_KEY_SWCRYPTO))
++            ieee80211_ccmp_delete_key(ic, k);
+         memset(k, 0, sizeof(*k));
+         k->k_id = kid;    /* 0-3 */
+         k->k_cipher = ni->ni_rsngroupcipher;
+@@ -1104,6 +1112,10 @@ ieee80211_recv_wpa_group_msg1(struct ieee80211com *ic,
+     k = &ic->ic_nw_keys[kid];
+     gtk = (const uint8_t *)&key[1]; /* key data field contains the GTK */
+     if (ieee80211_must_update_group_key(k, gtk, keylen)) {
++        /* G713PV: free the old GTK's software CCMP context. */
++        if (k->k_cipher == IEEE80211_CIPHER_CCMP &&
++            (k->k_flags & IEEE80211_KEY_SWCRYPTO))
++            ieee80211_ccmp_delete_key(ic, k);
+         memset(k, 0, sizeof(*k));
+         k->k_id = kid;    /* 0-3 */
+         k->k_cipher = ni->ni_rsngroupcipher;
+diff --git a/kext/Wifi/vendor/mtk80211/openbsd/net80211/mtk_join_diag.h b/kext/Wifi/vendor/mtk80211/openbsd/net80211/mtk_join_diag.h
+index 672acb3..d78b34d 100644
+--- a/kext/Wifi/vendor/mtk80211/openbsd/net80211/mtk_join_diag.h
++++ b/kext/Wifi/vendor/mtk80211/openbsd/net80211/mtk_join_diag.h
+@@ -178,6 +178,10 @@
+     X(RxBssLastLLC) \
+     X(RxBssLastAtUS) \
+     X(RxBssDataMcast) \
++    X(RxBssMcastHwDec) \
++    X(RxBssMcastSwDec) \
++    X(RxBssMcastSwFail) \
++    X(RxBssMcastLastRxd1) \
+     X(RxBssLastA1) \
+     X(RxBssLastRate) \
+     X(RxBssMgmtRate) \
