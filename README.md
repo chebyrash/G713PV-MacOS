@@ -80,7 +80,8 @@ the ones ordered is a failed start.
 
 | Fault | Seen | State |
 |---|---|---|
-| Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s. Two later starts reset in their first seconds with no report; not explained |
+| Crash 6 to 9 s into a start | 9 failed starts in 69 | None in 120 restarts with the kernel wait limits at 4 s |
+| A start resets straight after OpenCore hands over to macOS, and starts again by itself | 2 in 441 starts (counted from OpenCore's logs: the next start begins 14 s after the handover) | Open. Costs about 25 s. No report is saved that early. Not tied to one kernel slide value |
 | Crash while shutting down (it looks like a freeze) | 3 in 132 restarts with an external monitor, about 1 in 360 without | 1 in 150 with the shutdown diagnostic off. The kernel fault underneath is open. The watchdog resets it after two minutes |
 | Black screen before macOS: the firmware hands OpenCore no display and OpenCore stops | 1 start in 416 | Open. The watchdog is not armed yet at that point |
 | No sleep: Sleep only turns the screen off | Always | Open. See below |
@@ -134,4 +135,7 @@ it against a pinned checksum. One driver is: `kext/MtkWirelessWifi/MtkWirelessWi
   at start-up about 5 times in 25 (suspected, not proven, to be the writes), and the NVIDIA driver's boot guard could
   switch the driver off. The cost: a crash leaves no saved report, and macOS settings that live in that memory (the
   startup-disk choice, for one) do not persist.
+- **macOS does not update itself.** The installation turns off automatic download and installation of macOS updates
+  and security responses, because an update replaces the kernel the patches and the NVIDIA driver were made for.
+  Before installing one by hand, check that NullMoth's driver supports that version, and keep a backup.
 - The NVIDIA driver needs some of macOS's protections lowered. Do not make this your only computer for sensitive work.

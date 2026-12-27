@@ -67,6 +67,16 @@ if [ -f "$D/user.plist" ]; then
   say "account $name created (administrator)"
 fi
 
+# ---- macOS updates --------------------------------------------------------------------------------------------------
+# A macOS update replaces the kernel that the OpenCore patches and the NVIDIA driver were made for, so macOS must not
+# download or install one by itself; a fresh installation is set to do both. Security responses are included, because
+# they change system files and restart. macOS still checks and shows what is available, and malware definitions
+# (XProtect) still update.
+for k in AutomaticDownload AutomaticallyInstallMacOSUpdates CriticalUpdateInstall; do
+  defaults write /Library/Preferences/com.apple.SoftwareUpdate "$k" -bool false
+done
+say "automatic macOS updates off"
+
 # ---- the NVIDIA driver ----------------------------------------------------------------------------------------------
 # NullMoth's own setup script, as its app runs it: installs the driver, places NMTrust.kext and blocks macOS's basic
 # display driver in the OpenCore settings this Mac started from. NVIDIA's package beside the driver package is the
