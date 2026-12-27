@@ -1,6 +1,6 @@
 #!/bin/bash
-# Runs once, as root, at the first start of the newly installed macOS (Apple's installer puts it in place from
-# first-start.pkg, with a launch daemon). It creates the account prepared on the Mac and installs the NVIDIA driver,
+# Runs once, as root, at the first start of the newly installed macOS (install.sh puts it on the SSD from
+# first-start.tar, with a launch daemon). It creates the account prepared on the Mac and installs the NVIDIA driver,
 # then restarts. The screen is black with a cursor meanwhile: macOS 26 cannot draw its setup screens without a
 # graphics driver.
 #
@@ -109,7 +109,7 @@ fi
 # What install.sh put on the empty disk. Apple's installer removes its own app; the rest stays at the root of the data
 # volume, which is not "/" on an installed system.
 V=/System/Volumes/Data
-rm -rf "$V/Install macOS Tahoe.app" "$V/first-start.pkg" "$V/.g713pv" "$D/driver"
+rm -rf "$V/Install macOS Tahoe.app" "$V/first-start.tar" "$V/.g713pv" "$D/driver"
 touch "$D/done"
 rm -f /Library/LaunchDaemons/org.g713pv.first-start.plist
 say "done, restarting"

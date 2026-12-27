@@ -18,10 +18,13 @@ Terminal erases the internal SSD and installs everything: macOS, the boot files,
 
 `sh /Volumes/G713PV/install.sh --check` shows which disk it would erase and changes nothing.
 
-The account and the NVIDIA driver travel in a package that Apple's installer installs at the end. The package is not
-signed; if Apple's installer refuses it, `install.sh` starts the install without it, and the laptop ends at a black
-screen with no account. `sh /Volumes/G713PV/install.sh --finish`, run from the stick's Terminal once more, then puts
-the package's files on the SSD by hand.
+The account record and the NVIDIA driver are put on the SSD before Apple's installer runs, with a launch daemon that
+sets them up at the first start. If that start ends at a black screen with no account, Apple's installer did not keep
+them: `sh /Volumes/G713PV/install.sh --finish`, run from the stick's Terminal once more, puts them there again.
+
+If the laptop loses the stick while copying (it has, see Known faults), the script asks you to plug it in again and
+goes on; at the end it then asks for one restart and the same command once more, because the installer's own system
+runs from the stick.
 
 ## What is in here
 

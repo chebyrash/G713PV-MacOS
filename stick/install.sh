@@ -5,11 +5,11 @@
 #     sh /Volumes/G713PV/install.sh
 #
 # It ERASES the laptop's internal SSD (after showing it and counting down), copies the installer and the first-start
-# package to it, puts the boot files on it and starts Apple's installer. Everything after that runs by itself.
+# files to it, puts the boot files on it and starts Apple's installer. Everything after that runs by itself.
 #
 #     sh /Volumes/G713PV/install.sh --check     shows what it would do and changes nothing
 #     sh /Volumes/G713PV/install.sh --finish    after the install, if the laptop ends at a black screen with no
-#                                               account: puts the first-start package's files on the SSD by hand
+#                                               account: puts the first-start files on the installed system again
 #
 # The stick is read in 64 MB pieces with the position saved on the SSD, because this laptop has dropped USB sticks
 # during long reads. After a drop it waits for the stick and goes on; after a restart it goes on from the same place
@@ -22,7 +22,8 @@ STICK=${HERE##*/}                    # the name of the stick's volume this scrip
 NAME="Macintosh HD"
 APP="Install macOS Tahoe.app"
 DMG="$APP/Contents/SharedSupport/SharedSupport.dmg"
-PKG=first-start.pkg
+SEED=first-start.tar
+OWNER=${TEST_OWNER:-0:0}             # changed only by the tests
 MB=1048576
 PIECE=64                             # megabytes per read
 PAUSE=1                              # seconds between reads; grows after each drop
@@ -178,13 +179,29 @@ choose_disk() {   # -> DISK, or stops
   DISK=$1
 }
 
-# ---- after the install, if Apple's installer left the first-start package out -----------------------------------------
-# The package is not signed, and Apple's installer may refuse it or skip it. macOS is then on the SSD with no account
-# and no NVIDIA driver. Started from the stick again, this puts the package's files on the installed system; they run
-# at its next start exactly as if the installer had installed them.
-can_unpack() { command -v pkgutil >/dev/null 2>&1 && echo pkgutil && return 0; command -v tar >/dev/null 2>&1 && echo tar; }
+# ---- the first-start files --------------------------------------------------------------------------------------------
+# first-start.tar holds what the first start of the installed macOS needs, laid out as it must lie on the SSD:
+# /Library/G713PV and a launch daemon that runs first-start.sh. It is unpacked onto the empty SSD before Apple's
+# installer runs, which installs around what a volume already holds. (The installer can also install a package at
+# its end, but only a signed one.) launchd runs a daemon only if root owns its file, hence the check.
+owner() { ls -ln "$1" 2>/dev/null | awk '{print $3; exit}'; }
+seed() {   # the volume's root
+  local d="$1/Library/LaunchDaemons/org.g713pv.first-start.plist" g="$1/Library/G713PV"
+  tar -xpf "$TARGET/$SEED" -C "$1" || stop "the first-start files could not be unpacked"
+  [ -f "$g/first-start.sh" ] && [ -f "$d" ] || stop "the first-start files did not unpack as expected"
+  chown -R "$OWNER" "$g" "$d" 2>/dev/null
+  if [ "$(owner "$d")" != "${OWNER%%:*}" ]; then   # a volume that ignores ownership
+    diskutil enableOwnership "$1" >/dev/null 2>&1; chown -R "$OWNER" "$g" "$d"
+    [ "$(owner "$d")" = "${OWNER%%:*}" ] || stop "the first-start files cannot be given to root on \"${1##*/}\""
+  fi
+  chmod 644 "$d"; chmod 600 "$g/user.plist" 2>/dev/null
+  sync
+}
+
+# After the install, if the laptop ends at a black screen with no account: Apple's installer did not keep the files.
+# Started from the stick again, this puts them on the installed system; they run at its next start.
 finish() {
-  local want tmp root p data="$VOLS/$NAME - Data"
+  local want data="$VOLS/$NAME - Data"
   [ -d "$data" ] || diskutil mount "$NAME - Data" >/dev/null 2>&1
   [ -d "$data/Library/LaunchDaemons" ] || stop "the installed system's data volume (\"$NAME - Data\") was not found. Is macOS installed on the SSD?"
   [ ! -f "$data/Library/G713PV/first-start.sh" ] || { say "The first-start files are already on the SSD. Restart and choose \"$NAME\"."; exit 0; }
@@ -192,34 +209,26 @@ finish() {
   echo "$want" | grep -Eq '^[0-9a-f]{32}$' || stop "the stick's checksums are missing. Make it again with make-stick.sh."
   TARGET=$data; mkdir -p "$TARGET/.g713pv" || stop "cannot write to \"$NAME - Data\""
   # the copy made before the install is normally still there, at the top of the data volume
-  if [ "$(md5 -q "$TARGET/$PKG" 2>/dev/null)" != "$want" ]; then rm -f "$TARGET/.g713pv/$PKG" "$TARGET/.g713pv/$PKG.ok"; copy_big "$PKG" "$want"; fi
-  tmp="$TARGET/.g713pv/unpacked"; rm -rf "$tmp"; mkdir -p "$tmp/root" || stop "cannot write to \"$NAME - Data\""
-  if command -v pkgutil >/dev/null 2>&1 && pkgutil --expand-full "$TARGET/$PKG" "$tmp/x" >/dev/null 2>&1; then root=$(echo "$tmp"/x/*.pkg/Payload)
-  else   # tar reads the package's outer format too; macOS's tar then names the inner file "x.pkg/Payloadx.pkg/Payload"
-    tar -xf "$TARGET/$PKG" -C "$tmp" 2>/dev/null
-    for p in "$tmp"/*/Payload "$tmp"/*/*/Payload; do [ -f "$p" ] && tar -xpf "$p" -C "$tmp/root" 2>/dev/null && root="$tmp/root" && break; done
-    [ -n "${root:-}" ] || stop "nothing here can open the package (pkgutil and tar both failed)"
-  fi
-  [ -f "$root/Library/G713PV/first-start.sh" ] && [ -f "$root/Library/LaunchDaemons/org.g713pv.first-start.plist" ] || stop "the package did not unpack as expected"
-  cp -Rp "$root/Library/G713PV" "$data/Library/" && cp -p "$root/Library/LaunchDaemons/org.g713pv.first-start.plist" "$data/Library/LaunchDaemons/" \
-    || stop "the first-start files could not be placed on the SSD"
-  chown -R 0:0 "$data/Library/G713PV" "$data/Library/LaunchDaemons/org.g713pv.first-start.plist"
-  chmod 644 "$data/Library/LaunchDaemons/org.g713pv.first-start.plist"; chmod 600 "$data/Library/G713PV/user.plist" 2>/dev/null
-  rm -rf "$tmp"; sync
+  if [ "$(md5 -q "$TARGET/$SEED" 2>/dev/null)" != "$want" ]; then rm -f "$TARGET/.g713pv/$SEED" "$TARGET/.g713pv/$SEED.ok"; copy_big "$SEED" "$want"; fi
+  seed "$data"
   say "OK: the first-start files are on the SSD. Restart and choose \"$NAME\": it creates the account, installs the"
   say "NVIDIA driver and restarts once more."
 }
 
 main() {
-  local check=0 want_dmg want_pkg i esp
+  local check=0 want_dmg want_seed i esp id
   [ "${1:-}" = --check ] && check=1
   [ "${1:-}" = --finish ] && { finish; exit 0; }
   TARGET="$VOLS/$NAME"
   [ -f "$HERE/answers/licence-agreed" ] || stop "this stick was made without agreeing to Apple's licence. Make it again with make-stick.sh."
-  want_dmg=$(tr -d ' \r\n' < "$HERE/answers/installer.md5" 2>/dev/null); want_pkg=$(tr -d ' \r\n' < "$HERE/answers/first-start.md5" 2>/dev/null)
-  echo "$want_dmg$want_pkg" | grep -Eq '^[0-9a-f]{64}$' || stop "the stick's checksums are missing. Make it again with make-stick.sh."
+  want_dmg=$(tr -d ' \r\n' < "$HERE/answers/installer.md5" 2>/dev/null); want_seed=$(tr -d ' \r\n' < "$HERE/answers/first-start.md5" 2>/dev/null)
+  echo "$want_dmg$want_seed" | grep -Eq '^[0-9a-f]{64}$' || stop "the stick's checksums are missing. Make it again with make-stick.sh."
+  # Which stick this is. An install begun from this very stick is carried on after a restart; one begun from another
+  # (an older stick, an older script) is not: the SSD is erased again and the install starts clean.
+  id=$(cat "$HERE/install.sh" "$HERE"/answers/* 2>/dev/null | md5 -q)
+  [ -n "$id" ] || stop "this stick's files could not be read"
 
-  if [ -f "$TARGET/.g713pv/erased" ]; then
+  if [ "$(cat "$TARGET/.g713pv/erased" 2>/dev/null)" = "$id" ]; then
     say "Going on with the install started earlier on \"$NAME\" (it is not erased again)."
   else
     choose_disk
@@ -227,15 +236,14 @@ main() {
     diskutil list "$DISK" | sed 's/^/    /'
     if [ $check = 1 ]; then
       find_source "$DMG" 0 && say "Installer on the stick:  $SRC" || say "Installer on the stick:  NOT FOUND"
-      find_source "$PKG" 0 && say "First-start package:     $SRC" || say "First-start package:     NOT FOUND"
-      say "Tool for --finish here:  $(can_unpack || echo NONE)"
+      find_source "$SEED" 0 && say "First-start files:       $SRC" || say "First-start files:       NOT FOUND"
       say "Check only: nothing was changed."; exit 0
     fi
     say "EVERYTHING on it will be erased in 30 seconds. Press Ctrl-C now to stop."
     i=30; while [ $i -gt 0 ]; do printf '\r  %2d ' $i; sleep 1; i=$((i - 1)); done; echo
     diskutil eraseDisk APFS "$NAME" GPT "$DISK" || stop "the disk could not be erased"
     [ -d "$TARGET" ] || stop "\"$NAME\" did not appear after erasing"
-    mkdir -p "$TARGET/.g713pv" && touch "$TARGET/.g713pv/erased" || stop "cannot write to \"$NAME\""
+    mkdir -p "$TARGET/.g713pv" && echo "$id" > "$TARGET/.g713pv/erased" || stop "cannot write to \"$NAME\""
   fi
   [ $check = 0 ] || { say "Check only: nothing was changed."; exit 0; }
   disk_of_target
@@ -244,15 +252,18 @@ main() {
     say "Putting the boot files on the SSD..."
     esp=/tmp/g713pv-esp; mkdir -p "$esp"
     diskutil mount -mountPoint "$esp" "${DISK}s1" >/dev/null || stop "the SSD's startup partition could not be opened"
-    cp -R "$HERE/EFI" "$esp/" && cmp -s "$HERE/EFI/OC/config.plist" "$esp/EFI/OC/config.plist" || stop "the boot files could not be copied"
+    # the installer's system has no cmp (found on the laptop: "cmp: command not found"); md5 it has
+    cp -R "$HERE/EFI" "$esp/" && i=$(md5 -q "$HERE/EFI/OC/config.plist") && [ -n "$i" ] && [ "$i" = "$(md5 -q "$esp/EFI/OC/config.plist")" ] \
+      || stop "the boot files could not be copied"
     sync; diskutil unmount "$esp" >/dev/null
     touch "$TARGET/.g713pv/efi.ok"
   fi
 
   copy_small
   copy_big "$DMG" "$want_dmg"
-  copy_big "$PKG" "$want_pkg"
-  say "OK: the installer and the first-start package on the SSD are identical to the ones on your Mac."
+  copy_big "$SEED" "$want_seed"
+  [ -f "$TARGET/.g713pv/seed.ok" ] || { seed "$TARGET"; touch "$TARGET/.g713pv/seed.ok"; }
+  say "OK: the installer and the first-start files on the SSD are identical to the ones on your Mac."
 
   if [ $DROPS -gt 0 ]; then
     # The installer's own system runs from the stick. Once the stick has dropped, Apple's installer started in this
@@ -262,10 +273,6 @@ main() {
 
   echo; say "Starting Apple's installer. The laptop restarts by itself several times; leave the stick in."
   say "It ends at the login window, about 40 minutes from now."
-  "$TARGET/$APP/Contents/Resources/startosinstall" --volume "$TARGET" --agreetolicense --installpackage "$TARGET/$PKG" && exit 0
-  echo; say "Apple's installer did not start with the first-start package. Starting it without the package."
-  say "When macOS is installed, the laptop ends at a black screen (there is no account yet). Then start from the"
-  say "stick again, open Utilities > Terminal and run:  sh $HERE/install.sh --finish"
   "$TARGET/$APP/Contents/Resources/startosinstall" --volume "$TARGET" --agreetolicense || stop "Apple's installer did not start."
 }
 
