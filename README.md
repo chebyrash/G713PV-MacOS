@@ -54,6 +54,7 @@ Each is a commented step in `build-efi.sh`, with what was observed on the laptop
 | Shutdown diagnostic off (`launchd_shutdown_report_timeout=600`) | See Known faults: the crash while shutting down |
 | Wi-Fi driver replaced by a patched build of the same version | The author's hears no broadcast or multicast here, so nothing on the network can find the laptop. See `kext/MtkWirelessWifi` |
 | `FCHWatchdog` added | See below |
+| Firmware watchdog left on while OpenCore runs (`DisableWatchDog` false) | The only thing that could restart a start that stops in OpenCore. All test restarts ran with it. Left in OpenCore's menu for five minutes, the laptop restarts |
 | Menu timeout 5 s, OpenCore's own "EFI" entry hidden | So the laptop starts without choosing |
 | Basic display driver allowed until the NVIDIA driver is in | The installer has no NVIDIA driver |
 

@@ -142,6 +142,12 @@ i=0; while "$PB" -c "Print :Kernel:Add:$i:BundlePath" "$C" >/dev/null 2>&1; do i
   -c "Add :Kernel:Add:$i:MaxKernel string ''" -c "Add :Kernel:Add:$i:MinKernel string ''" \
   -c "Add :Kernel:Add:$i:PlistPath string Contents/Info.plist" "$C"
 
+# The author also switches off the firmware's own five-minute watchdog for the time OpenCore runs. It is left on here:
+# the test restarts on the laptop (over 400 counted) ran with it on, and it is the only thing that could restart a start that
+# stops in OpenCore (the black screen before macOS, README). That it does so in that case has not been seen. The
+# cost: the laptop restarts if it is left sitting in OpenCore's menu for five minutes.
+"$PB" -c "Set :Misc:Debug:DisableWatchDog false" "$C"
+
 # ---- firmware tables (BIOS 334) -------------------------------------------------------------------------------------
 # The author's two tables name objects this firmware does not have (\_SB.PCI0.SBRG.MUEX, \_SB.PCI0.LPC0), so they failed:
 # macOS reported battery power with the charger in. Sources are in acpi/.
