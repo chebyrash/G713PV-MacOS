@@ -111,6 +111,14 @@ a="$a slto_us=4000000 tlbto_us=4000000"
 # the kernel fault underneath, which is not found (README, Known faults).
 a="$a launchd_shutdown_report_timeout=600"
 "$PB" -c "Set :NVRAM:Add:$BOOTARGS:boot-args $a" "$C"
+# A freshly installed macOS starts at Apple's "hello" language screen and waits there. Without a graphics driver that
+# screen is black, and the first-start package is queued behind it: loginwindow installs it only once the screen is
+# done (the laptop's install.log: "hello started", then nothing for hours, at three starts). loginwindow leaves the
+# screen out when this value reads as true (its should_run_language_chooser, in the laptop's log: "RLCT found",
+# skipLanguageChooserNVRAMValue). The language set in prev-lang:kbd does not count on a fresh installation. The name
+# is also listed under Delete, so that OpenCore sets the value at every start.
+plutil -replace "NVRAM.Add.$BOOTARGS.skip-language-setup" -string true "$C"
+plutil -insert "NVRAM.Delete.$BOOTARGS" -string skip-language-setup -append "$C"
 # The author logs every start to the screen, a serial port and a file on the startup partition. Each file takes
 # 256 KB: after 544 starts they filled 136 MB of that 196 MB partition on the laptop. Off for a daily machine.
 # DEBUG_LOG=1 (also through make-stick.sh) keeps the file log, one opencore-*.txt per start in the partition's top

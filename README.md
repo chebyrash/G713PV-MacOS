@@ -16,11 +16,17 @@ Terminal erases the internal SSD and installs everything: macOS, the boot files,
     bash make-stick.sh                      # on the Mac; macOS 26.7.5, the tested version, unless you name another
     sh /Volumes/G713PV/install.sh           # on the laptop: started from the stick, Utilities > Terminal
 
-`sh /Volumes/G713PV/install.sh --check` shows which disk it would erase and changes nothing.
+`sh /Volumes/G713PV/install.sh --check` shows which disk it would erase and changes nothing on the SSD. If macOS is already installed there, it also shows what that installation recorded and copies the records to the stick.
 
-The account record and the NVIDIA driver are put on the SSD before Apple's installer runs, with a launch daemon that
-sets them up at the first start. If that start ends at a black screen with no account, Apple's installer did not keep
-them: `sh /Volumes/G713PV/install.sh --finish`, run from the stick's Terminal once more, puts them there again.
+The account record and the NVIDIA driver travel in a package that Apple's installer installs during the first start of
+the new macOS (it need not be signed: seen on the laptop). A freshly installed macOS first stops at its language
+screen, which is black without a graphics driver, and installs that package only after it. The boot files set the
+firmware setting `skip-language-setup`, which makes macOS skip the screen on a fresh installation (seen on the
+laptop). That first start shows a black screen with a cursor for a minute or two, then the laptop restarts to the
+login window. Pull the stick out when the laptop restarts after the install (the script says so): the next start then
+comes from the SSD. If the screen stays black for more than 15 minutes, start from the stick and run the same command
+again: it sees that macOS is installed, shows what the first start recorded, and puts the package's files in place
+itself if Apple's installer did not.
 
 If the laptop loses the stick while copying (it has, see Known faults), the script asks you to plug it in again and
 goes on; at the end it then asks for one restart and the same command once more, because the installer's own system

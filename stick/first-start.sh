@@ -10,7 +10,12 @@ exec >>"$D/first-start.log" 2>&1
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 say() { echo "$(date '+%H:%M:%S') $*"; }
-[ -f "$D/done" ] && exit 0
+if [ -f "$D/done" ]; then
+  # Finished before. If Apple's installer installs first-start.pkg only now (it hands it over at a login window, and a
+  # freshly installed macOS without a graphics driver never got that far: seen on the laptop), the files are back.
+  rm -rf "$D/driver" "$D/user.plist" "$D/wifi-name" "$D/wifi-password" "$D/remote-login" /Library/LaunchDaemons/org.g713pv.first-start.plist
+  exit 0
+fi
 say "first start"
 
 # The disk macOS runs from, and its startup (EFI) partition. With the stick still plugged in there are two such
@@ -46,7 +51,6 @@ if [ -f "$D/wifi-name" ]; then
           [ -n "$out" ] && [ $i -lt 6 ]; do i=$((i + 1)); sleep 10; done
     say "Wi-Fi ($dev): ${out:-joined $(cat "$D/wifi-name")}"
   else say "no Wi-Fi device appeared; going on without a network"; fi
-  rm -f "$D/wifi-name" "$D/wifi-password"                    # the password does not stay on the disk
 fi
 
 # ---- the account ----------------------------------------------------------------------------------------------------
@@ -61,7 +65,10 @@ if [ -f "$D/user.plist" ]; then
   createhomedir -c -u "$name" >/dev/null
   # After a crash or a watchdog reset macOS holds the login for 60 s behind a "because of a problem" prompt. Without
   # it the laptop is back at its desktop by itself (seen in loginwindow's log on the laptop).
-  sudo -u "$name" defaults write com.apple.loginwindow SkipRestartTALWarning -bool true
+  # Written as a file: at this point the account has no session, and `defaults` run as the account could not write
+  # ("Could not write domain com.apple.loginwindow", seen on the laptop).
+  p="/Users/$name/Library/Preferences/com.apple.loginwindow"
+  defaults write "$p" SkipRestartTALWarning -bool true && chown "$name" "$p.plist" || say "the restart prompt could not be turned off"
   touch /var/db/.AppleSetupDone            # no first-run setup screens: there is an account now
   rm -f "$D/user.plist"
   say "account $name created (administrator)"
@@ -106,10 +113,11 @@ if [ ! -f /Library/NullMoth/driver-version ]; then
 fi
 
 # ---- tidy up and restart --------------------------------------------------------------------------------------------
-# What install.sh put on the empty disk. Apple's installer removes its own app; the rest stays at the root of the data
-# volume, which is not "/" on an installed system.
+# What install.sh put on the empty disk. Apple's installer moves what it finds on the disk into "Previous Content" at
+# the top of the data volume (19 GB, seen on the laptop); on a disk erased just before, all of that is install.sh's.
 V=/System/Volumes/Data
-rm -rf "$V/Install macOS Tahoe.app" "$V/first-start.tar" "$V/.g713pv" "$D/driver"
+# The Wi-Fi name and password go only now: a start that stopped above must be able to join again when it is repeated.
+rm -rf "$V/Previous Content" "$V/.g713pv" "$V/first-start.tar" "$D/driver" "$D/wifi-name" "$D/wifi-password"
 touch "$D/done"
 rm -f /Library/LaunchDaemons/org.g713pv.first-start.plist
 say "done, restarting"

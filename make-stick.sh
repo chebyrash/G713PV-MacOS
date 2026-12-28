@@ -128,7 +128,7 @@ get_macos() {
 
 # ---- what goes on the stick -----------------------------------------------------------------------------------------
 prepare() {
-  step "Boot files, NVIDIA driver, first-start files"
+  step "Boot files, NVIDIA driver, first-start package"
   bash "$HERE/build-efi.sh" "$WORK/efi" "$CORES" >/dev/null || die "the boot files could not be built."
   ok "boot files built for $CORES cores"
   mkdir -p "$WORK/dl"
@@ -136,8 +136,10 @@ prepare() {
   fetch "$NM/nullmoth-nvidia-$DRIVER.tar.gz" "$WORK/dl/nullmoth-nvidia-$DRIVER.tar.gz" "$PKG_SHA"
   fetch "$FW_URL" "$WORK/dl/$FW" "$FW_SHA"
 
-  # first-start.tar: first-start.sh and what it needs, laid out as it must lie on the SSD. install.sh unpacks it there
-  # before Apple's installer runs. (Not a package for Apple's installer to install: that takes only signed ones.)
+  # first-start.pkg: first-start.sh and what it needs, with a launch daemon that runs it. Apple's installer is given
+  # the package and installs it during the first start of the installed macOS (seen on the laptop; it need not be
+  # signed). launchd has read /Library/LaunchDaemons by then, so the package's own script starts the daemon.
+  # Files put on the SSD before the install would not do: the installer moves them into "Previous Content".
   local r="$WORK/pkgroot" m
   rm -rf "$r"; mkdir -p "$r/Library/G713PV/driver" "$r/Library/LaunchDaemons"
   m=$(mktemp -d /tmp/1401-app.XXXXXX)
@@ -159,12 +161,19 @@ prepare() {
 X
   chmod 600 "$r/Library/G713PV/user.plist"; chmod 644 "$r/Library/LaunchDaemons/org.g713pv.first-start.plist"
   xattr -cr "$r"
-  # owned by root in the archive; only the two things themselves, so unpacking leaves /Library's own folders alone
+  rm -rf "$WORK/pkgscripts"; mkdir -p "$WORK/pkgscripts"
+  printf '%s\n' '#!/bin/bash' 'launchctl bootstrap system "$3/Library/LaunchDaemons/org.g713pv.first-start.plist"' 'exit 0' > "$WORK/pkgscripts/postinstall"
+  chmod 755 "$WORK/pkgscripts/postinstall"
+  pkgbuild --quiet --root "$r" --scripts "$WORK/pkgscripts" --identifier org.g713pv.first-start --version 1 --ownership recommended "$WORK/component.pkg" \
+    && productbuild --quiet --package "$WORK/component.pkg" "$WORK/first-start.pkg" || die "the first-start package could not be built."
+  # first-start.tar: the same files for install.sh's rescue run (the installer's system has nothing that opens a
+  # package). Owned by root in the archive; only the two things themselves, so unpacking leaves /Library's own
+  # folders alone.
   COPYFILE_DISABLE=1 tar -cf "$WORK/first-start.tar" --no-xattrs --no-mac-metadata --uid 0 --gid 0 -C "$r" \
     Library/G713PV Library/LaunchDaemons/org.g713pv.first-start.plist || die "the first-start files could not be packed."
-  chmod 600 "$WORK/first-start.tar"
-  rm -rf "$r" "$WORK/user.plist" "$WORK/remote-login" "$WORK/wifi-name" "$WORK/wifi-password"
-  ok "first-start files packed ($(( $(stat -f %z "$WORK/first-start.tar") / 1000000 )) MB)"
+  chmod 600 "$WORK/first-start.tar" "$WORK/first-start.pkg"
+  rm -rf "$r" "$WORK/pkgscripts" "$WORK/component.pkg" "$WORK/user.plist" "$WORK/remote-login" "$WORK/wifi-name" "$WORK/wifi-password"
+  ok "first-start package built ($(( $(stat -f %z "$WORK/first-start.pkg") / 1000000 )) MB)"
 }
 
 choose_stick() {
@@ -204,9 +213,10 @@ write_stick() {
   ok "macOS installer written"
 
   data=$(find_part VolumeName G713PV) && m=$(mounted "$data") || die "the stick's second part could not be opened"
-  mkdir -p "$m/answers" && cp "$HERE/stick/install.sh" "$WORK/first-start.tar" "$m/" && cp -R "$WORK/efi/EFI" "$m/" || die "copying to the stick failed"
+  mkdir -p "$m/answers" && cp "$HERE/stick/install.sh" "$WORK/first-start.pkg" "$WORK/first-start.tar" "$m/" && cp -R "$WORK/efi/EFI" "$m/" || die "copying to the stick failed"
   md5 -q "$DMG" > "$m/answers/installer.md5"; md5 -q "$WORK/first-start.tar" > "$m/answers/first-start.md5"
-  date -u '+%Y-%m-%dT%H:%M:%SZ' > "$m/answers/licence-agreed"
+  md5 -q "$WORK/first-start.pkg" > "$m/answers/first-start-pkg.md5"
+  date -u '+%Y-%m-%dT%H:%M:%SZ' > "$m/answers/licence-agreed"; echo "$WANT" > "$m/answers/macos-version"
   [ -z "$SSD" ] || printf '%s\n' "$SSD" > "$m/answers/ssd-model"
   efi=$(find_part Content EFI) && m=$(mounted "$efi") || die "the stick's startup part could not be opened"
   sudo cp -R "$WORK/efi/EFI" "$m/" && sync || die "copying the boot files failed"
@@ -215,7 +225,7 @@ write_stick() {
   for efi in "$(find_part VolumeName G713PV)" "$(find_part Content EFI)"; do
     m=$(mounted "$efi") && sudo find "$m" -name '._*' -not -path '*/.Spotlight-V100/*' -not -path '*/.fseventsd/*' -delete 2>/dev/null
   done
-  ok "boot files, install script and first-start files copied"
+  ok "boot files, install script and first-start package copied"
 
   # read everything back from the stick itself, not from this Mac's memory
   step "Checking the stick (reads 19 GB; do not unplug it)"
@@ -225,12 +235,13 @@ write_stick() {
   m=$(mounted "$(find_part VolumeName "Install macOS Tahoe")") || die "the installer part of the stick could not be opened"
   cmp "$DMG" "$m/Install macOS Tahoe.app/Contents/SharedSupport/SharedSupport.dmg" || die "the installer on the stick is DAMAGED. Use another stick."
   m=$(mounted "$(find_part VolumeName G713PV)") || die "the stick's second part could not be opened"
-  cmp "$WORK/first-start.tar" "$m/first-start.tar" && cmp "$HERE/stick/install.sh" "$m/install.sh" && diff -r -x '._*' "$WORK/efi/EFI" "$m/EFI" >/dev/null \
+  cmp "$WORK/first-start.pkg" "$m/first-start.pkg" && cmp "$WORK/first-start.tar" "$m/first-start.tar" && cmp "$HERE/stick/install.sh" "$m/install.sh" \
+    && diff -r -x '._*' "$WORK/efi/EFI" "$m/EFI" >/dev/null \
     || die "the stick did not keep its files correctly. Use another stick."
   m=$(mounted "$(find_part Content EFI)") || die "the stick's startup part could not be opened"
   sudo diff -r -x '._*' "$WORK/efi/EFI" "$m/EFI" >/dev/null || die "the stick did not keep the boot files correctly. Use another stick."
   ok "everything on the stick is identical to this Mac's copies"
-  rm -f "$WORK/first-start.tar"          # it holds the account record
+  rm -f "$WORK/first-start.pkg" "$WORK/first-start.tar"          # they hold the account record
   for i in 1 2 3 4 5; do diskutil eject "$DISK" >/dev/null 2>&1; sleep 2; [ -z "$(info "$DISK" WholeDisk)" ] && { ok "stick ejected: you can unplug it"; return 0; }; done
   echo "  NOTE  the stick is still in use. Eject it in Finder BEFORE you unplug it."
 }
