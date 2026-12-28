@@ -70,6 +70,11 @@ if [ -f "$D/user.plist" ]; then
   p="/Users/$name/Library/Preferences/com.apple.loginwindow"
   defaults write "$p" SkipRestartTALWarning -bool true && chown "$name" "$p.plist" || say "the restart prompt could not be turned off"
   touch /var/db/.AppleSetupDone            # no first-run setup screens: there is an account now
+  # Apple's installer leaves this cookie, and loginwindow then starts Setup Assistant for its terms screen however
+  # AppleSetupDone is set ("Setup launch reason: terms and conditions", "System requires license: 1"; seen on the
+  # laptop after a stick install: it sat at that screen until the cookie was removed). The licence was agreed by
+  # install.sh (--agreetolicense), so the cookie goes.
+  rm -f /var/db/.AppleSetupTermsOfService
   rm -f "$D/user.plist"
   say "account $name created (administrator)"
 fi
